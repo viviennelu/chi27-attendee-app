@@ -1,6 +1,7 @@
 import type { InteractiveMasterScene, MasterHotspot } from './projectVariants';
 import type { MasterLayer } from './MasterScene';
 import type { FigmaAction, FigmaReaction, MasterVariables } from './runtime';
+import { configurePickup } from './pickup.ts';
 
 type ActionBlock = NonNullable<FigmaAction['conditionalBlocks']>[number];
 type PackedAction = Omit<FigmaAction, 'conditionalBlocks'> & {
@@ -29,13 +30,19 @@ const pinArtwork = new Set(['a1qdoah7dzi4vf', 'a1q00wk41xbothk']);
 
 // Each exported pin is a bitmap followed by a separate numeral. Keep their
 // shared frame as the vector's viewport, so no stationary mask clips a moving pin.
-function mapLocationPins(layers: readonly MasterLayer[]): readonly MasterLayer[] {
-  if (!layers.some(l => l.asset && pinArtwork.has(l.asset))) return layers;
+function numberedMarkers(layers: readonly MasterLayer[]): readonly MasterLayer[] {
+  const isScheduleBubble = (l: MasterLayer) => l.type === 'rect' && l.name === 'Frame'
+    && /^(?:Home suggestion|Scrollable recommendations\/Recommendation )/.test(l.motionKey ?? '');
+  if (!layers.some(l => (l.asset && pinArtwork.has(l.asset)) || isScheduleBubble(l))) return layers;
   const result: MasterLayer[] = [];
   for (let i = 0; i < layers.length; i++) {
     const shape = layers[i], label = layers[i + 1];
     const parent = shape.motionKey?.replace(/\/Vector$/, '');
-    if (shape.asset && pinArtwork.has(shape.asset) && shape.clip && label?.type === 'text' &&
+    if (isScheduleBubble(shape) && label?.type === 'text' && /^\d+$/.test(label.text ?? '')
+        && label.motionKey === shape.motionKey + '/' + label.text) {
+      result.push({ ...shape, type: 'schedule-bubble', text: label.text, color: label.color });
+      i++;
+    } else if (shape.asset && pinArtwork.has(shape.asset) && shape.clip && label?.type === 'text' &&
         label.text && label.color && label.motionKey === parent + '/' + label.text) {
       const { x, y, w, h } = shape.clip;
       const name = parent + '/' + label.text;
@@ -327,9 +334,20 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
     }) };
   }
 
+  // Match each 3D back face to its editable print, including the vector type seal.
+  // The parent face keeps the flip, perspective and position of the original.
+  const cardBacks = new Map<string, string>();
+  for (const print of Object.values(manifest.scenes)) {
+    if (print.name !== 'Side=Back' || !print.layers.some(l => l.name === 'Type seal')) continue;
+    const number = print.layers.find(l => l.name === 'Collection number')?.text?.split(' / ')[0];
+    if (number) cardBacks.set('p3d-back-' + number, print.id);
+  }
   const scenes: Record<string, HydratedScene> = { [settingsScene.id]: settingsScene };
   for (const [id, scene] of Object.entries({ ...manifest.scenes, [tuesdayEventId]: tuesdayEventScene(manifest.scenes) })) {
-    const venueLayers = mapLocationPins(scene.layers);
+    const venueLayers = numberedMarkers(scene.layers).map(layer => {
+      const print = layer.asset && cardBacks.get(layer.asset);
+      return print ? { ...layer, type: 'ref' as const, ref: print } : layer;
+    });
     const [background, ...content] = venueLayers;
     let layers = background?.type === 'rect' && content.some(layer => layer.text === 'EVENT DETAILS')
       ? [{ ...background, squareBottomCorners: true }, ...content]
@@ -475,5 +493,6 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
       })),
     };
   }
+  configurePickup(scenes);
   return scenes;
 }

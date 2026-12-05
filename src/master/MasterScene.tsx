@@ -5,9 +5,10 @@ import {
 } from 'react-native';
 import Svg, { Ellipse, Rect, SvgXml } from 'react-native-svg';
 import { masterAssets } from './assets';
+import { PickupQr } from './PickupQr';
 import { MasterMotionLayer, stableLayerKeys, useMasterMotionRole, useMasterPaint, type LayerTrack } from './MasterTransition';
 import { MasterAvatar } from '../art/MasterAvatar';
-import { MapLocationPin } from './MapLocationPin';
+import { MapLocationPin, ScheduleBubble } from './NumberedMarkers';
 import { ConnectionAvatar, isConnectionAvatar } from './ConnectionAvatars';
 import { friendTileAsset } from './friendScenes';
 import { FriendCardDetail, FriendCardTile } from './FriendCards';
@@ -25,7 +26,7 @@ export interface MasterClip extends MasterBounds { radius?: number }
 export interface MasterLayer extends MasterBounds {
   id: string;
   name: string;
-  type: 'text' | 'image' | 'map-pin' | 'day-highlight' | 'rect' | 'ellipse' | 'ref';
+  type: 'text' | 'image' | 'map-pin' | 'schedule-bubble' | 'pickup-qr' | 'day-highlight' | 'rect' | 'ellipse' | 'ref';
   motionKey?: string;
   path?: string;
   contentKey?: string;
@@ -260,6 +261,17 @@ const Leaf = memo(function Leaf({ layer, track, context }: {
   };
   let content: ReactNode;
   switch (layer.type) {
+    case 'pickup-qr': {
+      const reference = boundValue(values, layer.bindings?.text);
+      if (typeof reference !== 'string' || !reference) return null;
+      content = <PickupQr reference={reference} size={width} />;
+      break;
+    }
+    case 'schedule-bubble': {
+      if (!layer.text || !layer.fill || !layer.color) return null;
+      content = <ScheduleBubble number={layer.text} fill={layer.fill} color={layer.color} width={width} height={layer.h} />;
+      break;
+    }
     case 'day-highlight': {
       content = <Svg testID="home-selected-day-highlight" width={width} height={layer.h} viewBox="0 0 40 28">
         <Rect width={40} height={28} rx={14} fill={layer.fill} />
@@ -301,7 +313,7 @@ const Leaf = memo(function Leaf({ layer, track, context }: {
       const asset = layer.asset ? masterAssets[layer.asset] : undefined;
       if (asset === undefined) return null;
       content = typeof asset === 'object' && 'xml' in asset
-        ? <SvgXml xml={asset.xml} width={width} height={layer.h} preserveAspectRatio="none" />
+        ? <SvgXml testID={'master-vector-' + layer.asset} xml={asset.xml} width={width} height={layer.h} preserveAspectRatio="none" />
         // RN Web otherwise removes even cached artwork while its load effect runs on remount.
         : <Image accessible={false} fadeDuration={0} source={asset} defaultSource={Platform.OS === 'web' ? asset : undefined} resizeMode="stretch"
             style={{ width, height: layer.h }} />;
@@ -328,6 +340,7 @@ const Leaf = memo(function Leaf({ layer, track, context }: {
       if (!template || ancestors.includes(template.id) || template.width <= 0 || template.height <= 0) return null;
       const scaled: ViewStyle = {
         position: 'absolute', left: (width - template.width) / 2, top: (layer.h - template.height) / 2,
+        borderRadius: layer.name === 'Back print' ? template.layers[0]?.radius : undefined,
         transform: [{ scaleX: width / template.width }, { scaleY: layer.h / template.height }],
       };
       content = <SceneBody scene={template} context={{ ...context, ancestors: [...ancestors, template.id] }}

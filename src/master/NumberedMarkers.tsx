@@ -1,5 +1,5 @@
 import React from 'react';
-import Svg, { G, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
 
 // Original Figma outline in its 39 × 51 export coordinate system.
 const pinOutline = 'M19.5 47.5C14.5 38.5 1.5 28.5 1.5 19.5C1.5 17.1362 1.96558 14.7956 2.87017 12.6117C3.77475 10.4278 5.10062 8.44353 6.77208 6.77208C8.44353 5.10062 10.4278 3.77475 12.6117 2.87017C14.7956 1.96558 17.1362 1.5 19.5 1.5C21.8638 1.5 24.2044 1.96558 26.3883 2.87017C28.5722 3.77475 30.5565 5.10062 32.2279 6.77208C33.8994 8.44353 35.2253 10.4278 36.1298 12.6117C37.0344 14.7956 37.5 17.1362 37.5 19.5C37.5 28.5 24.5 38.5 19.5 47.5Z';
@@ -13,28 +13,39 @@ const digits: Record<string, { advance: number; path: string }> = {
   '3': { advance: 659, path: 'M325 10Q248 10 192.5 -8.5 137 -27 102 -56.5 67 -86 50 -119.5 33 -153 32 -184 32 -193 38.5 -199 45 -205 54 -205L185 -205Q196 -205 203 -200.5 210 -196 216 -186 224 -167 239.5 -155 255 -143 277 -138.5 299 -134 325 -134 376 -134 404.5 -157.5 433 -181 433 -222 433 -265 406 -283.5 379 -302 329 -302L218 -302Q207 -302 200 -309 193 -316 193 -327L193 -383Q193 -395 198 -404 203 -413 209 -417L373 -556 95 -556Q85 -556 77.5 -563 70 -570 70 -581L70 -675Q70 -686 77.5 -693 85 -700 95 -700L555 -700Q566 -700 573.5 -693 581 -686 581 -675L581 -590Q581 -579 576 -570.5 571 -562 565 -557L413 -416 420 -414Q478 -407 522.5 -384 567 -361 593 -318.5 619 -276 619 -211 619 -143 580.5 -93.5 542 -44 476 -17 410 10 325 10Z' },
   '4': { advance: 683, path: 'M389 0Q379 0 371.5 -7.5 364 -15 364 -25L364 -138 53 -138Q43 -138 35.5 -145 28 -152 28 -163L28 -258Q28 -267 31.5 -274.5 35 -282 39 -289L330 -683Q343 -700 367 -700L513 -700Q523 -700 530.5 -693 538 -686 538 -675L538 -287 626 -287Q638 -287 645 -279.5 652 -272 652 -262L652 -163Q652 -152 644.5 -145 637 -138 627 -138L538 -138 538 -25Q538 -15 530.5 -7.5 523 0 513 0ZM200 -280L368 -280 368 -516Z' },
 };
-const labelScale = 14 / 1000;
-const baseline = 24.1;
-
 type Props = { number: string; color: string; width: number; height: number };
 
-export function MapLocationPin({ number, color, width, height }: Props) {
+function MarkerNumber({ number, color, x, baseline, size }: Pick<Props, 'number' | 'color'> & {
+  x: number; baseline: number; size: number;
+}) {
   const glyphs = Array.from(number, digit => digits[digit]);
-  const labelWidth = glyphs.reduce((sum, glyph) => sum + (glyph?.advance ?? 0), 0);
+  const scale = size / 1000;
+  if (!glyphs.every(Boolean)) {
+    return <SvgText x={x} y={baseline} textAnchor="middle" fontFamily="Rubik_700Bold" fontSize={size} fill={color}>{number}</SvgText>;
+  }
+  const labelWidth = glyphs.reduce((sum, glyph) => sum + glyph.advance, 0);
   let offset = 0;
+  return <G transform={`translate(${x - labelWidth * scale / 2} ${baseline}) scale(${scale})`} fill={color}>
+    {glyphs.map((glyph, i) => {
+      const origin = offset;
+      offset += glyph.advance;
+      return <Path key={i} transform={`translate(${origin} 0)`} d={glyph.path} />;
+    })}
+  </G>;
+}
+
+export function ScheduleBubble({ number, color, fill, width, height }: Props & { fill: string }) {
+  return <Svg width={width} height={height} viewBox="0 0 25 25" testID={'schedule-bubble-' + number}
+    accessibilityRole="image" accessibilityLabel={'Stop ' + number}>
+    <Circle cx={12.5} cy={12.5} r={12.5} fill={fill} />
+    <MarkerNumber number={number} color={color} x={12.5} baseline={16.35} size={11} />
+  </Svg>;
+}
+
+export function MapLocationPin({ number, color, width, height }: Props) {
   return <Svg width={width} height={height} viewBox="0 0 42 52" preserveAspectRatio="xMidYMid meet"
     testID={'map-location-pin-' + number} accessibilityRole="image" accessibilityLabel={'Location ' + number}>
     <Path d={pinOutline} transform="translate(1.5 .5)" fill="#fff" stroke={color} strokeWidth={3} />
-    {glyphs.every(Boolean)
-      ? <G transform={`translate(${21 - labelWidth * labelScale / 2} ${baseline}) scale(${labelScale})`} fill={color}>
-          {glyphs.map((glyph, i) => {
-            const x = offset;
-            offset += glyph.advance;
-            return <Path key={i} transform={`translate(${x} 0)`} d={glyph.path} />;
-          })}
-        </G>
-      : <SvgText x={21} y={baseline} textAnchor="middle" fontFamily="Rubik_700Bold" fontSize={14} fill={color}>
-          {number}
-        </SvgText>}
+    <MarkerNumber number={number} color={color} x={21} baseline={24.1} size={14} />
   </Svg>;
 }

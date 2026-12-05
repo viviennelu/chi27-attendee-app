@@ -118,6 +118,16 @@ function scannerLayout(h: number): Layout {
 }
 
 function venueLayout(scene: InteractiveMasterScene, h: number): Layout {
+  const pickupQr = scene.layers.find(layer => layer.type === 'pickup-qr');
+  if (pickupQr) {
+    const boothBottom = 191;
+    const height = Math.max(400, h);
+    const size = Math.min(pickupQr.w, height - boothBottom - 32);
+    const scale = size / pickupQr.w;
+    return { height, place: n => n.id === pickupQr.id
+      ? { scale, dy: (height + boothBottom - size) / 2 - pickupQr.y * scale }
+      : still };
+  }
   if (scene.layers.some(l => l.name === 'Continuous Pittsburgh skyline and arch bridge')) return homeLayout(h);
   if (scene.id === '315:57457') {
     const scale = Math.min(1, h / 380);

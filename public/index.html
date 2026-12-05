@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>%WEB_TITLE%</title>
+    <style>
+      html, body { height: 100%; margin: 0; overflow: hidden; }
+      #root { display: flex; height: 100%; height: 100dvh; }
+      #root.editing { height: var(--editing-height, 100dvh); }
+    </style>
+  </head>
+  <body>
+    <noscript>Enable JavaScript to use the CHI attendee app.</noscript>
+    <div id="root"></div>
+    <script>
+      // The iOS keyboard resizes the visual viewport without resizing 100dvh.
+      const viewport = window.visualViewport;
+      const root = document.getElementById('root');
+      function fitEditor() {
+        const editing = document.activeElement?.matches('input, textarea, [contenteditable="true"]');
+        const fit = editing && viewport.scale === 1;
+        if (fit) root.style.setProperty('--editing-height', viewport.height + 'px');
+        root.classList.toggle('editing', fit);
+      }
+      if (viewport) {
+        viewport.addEventListener('resize', fitEditor);
+        document.addEventListener('focusin', fitEditor);
+        document.addEventListener('focusout', () => requestAnimationFrame(fitEditor));
+      }
+    </script>
+  </body>
+</html>

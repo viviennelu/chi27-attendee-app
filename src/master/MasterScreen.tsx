@@ -18,6 +18,7 @@ import { populateHomeSchedule } from './homeSchedule';
 import { warmUpcomingPackArt } from './packArtwork';
 import { projectMasterScene } from './projectVariants';
 import { adaptMobileScene, isEventDetailsScene } from './mobileLayout';
+import { withNavigationControls } from './navigationControls';
 import { attendedSessionScene, checkInScene, eventNoteFields, eventNoteKey, eventNoteValue, hydrateMasterScenes, populateSchedule, scheduleDisplayValues, withScheduledCheckIn } from './sceneManifest';
 import { restoreMasterVariables } from './demoWallet';
 import { isDecorativeTimer, MasterReducedMotion } from './DecorativeMotion';
@@ -30,7 +31,7 @@ type Hotspot = MasterBounds & {
   id: string; name: string; reactions: readonly FigmaReaction[]; scrollId?: string; motionKey?: string;
   clip?: MasterBounds; instancePath?: readonly string[]; changeTargets?: Readonly<Record<string, string>>;
   visible?: boolean; bindings?: { visible?: string }; visibilityBindings?: readonly string[];
-  selected?: boolean;
+  selected?: boolean; accessibilityLabel?: string;
 };
 type Scene = MasterSceneData & { hotspots: readonly Hotspot[]; reactions: readonly FigmaReaction[] };
 const scenes: Record<string, Scene> = hydrateMasterScenes(require('./generated/scenes.json'));
@@ -142,8 +143,8 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
     const home = populateHomeSchedule(frame, state.variables, scenes);
     const populated = populateSchedule(home, state.variables, scenes);
     const projected = projectMasterScene(populated, state.variants, scenes) as Scene;
-    return adaptMobileScene(prepareFriendScene(projected, friendName), viewportHeight);
-  }, [state.variables, state.variants, viewportHeight, friendName]);
+    return withNavigationControls(adaptMobileScene(prepareFriendScene(projected, friendName), viewportHeight), scale);
+  }, [state.variables, state.variants, viewportHeight, friendName, scale]);
   const scene = useMemo(() => layoutScene(raw), [raw, layoutScene]);
   const homeAvatar = preparingEntrance && scene.id === HOME
     ? scene.layers.find(layer => layer.motionKey === 'Journey avatar/mini-avatar') : undefined;
@@ -293,7 +294,7 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
       const activation = action;
       const b = tapBounds(h);
       if (b.w <= 0 || b.h <= 0) return null;
-      return <Pressable key={h.id} testID={'master-action-' + h.id} accessibilityRole="button" accessibilityLabel={h.name}
+      return <Pressable key={h.id} testID={'master-action-' + h.id} accessibilityRole="button" accessibilityLabel={h.accessibilityLabel ?? h.name}
         aria-pressed={h.selected}
         accessibilityState={h.selected === undefined ? undefined : { selected: h.selected }}
         onPress={() => fire(activation, h)} style={{ position: 'absolute', left: b.x, top: b.y, width: b.w, height: b.h }} />;
@@ -344,7 +345,9 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
         style={[s.eventNoteInput, {
           left: box.x + 12 * fieldScale, top: box.y + 10 * fieldScale,
           width: box.w - 24 * fieldScale, height: box.h - 20 * fieldScale,
-          fontSize: 14 * fieldScale, padding: 4 * fieldScale,
+          // iOS Safari zooms the page when a focused editor is smaller than 16px.
+          fontSize: Platform.OS === 'web' ? Math.max(16, 14 * fieldScale) : 14 * fieldScale,
+          padding: 4 * fieldScale,
         }]} />;
     })}
   </MasterScene>;

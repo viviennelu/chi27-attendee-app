@@ -56,6 +56,12 @@ test('all 20 Gallery flips preserve both mounted print identities when projectin
     const back = Object.values(scenes).find(s => s.componentSetId === host.componentSetId && s.name === 'Side=Back');
     const b = projectMasterScene(a, { [host.id]: back.id }, scenes);
     const layout = plan(a, b), previousKeys = stableLayerKeys(a.layers);
+    const printedBack = b.layers.find(l => l.name === 'Back print');
+    assert.equal(printedBack.type, 'ref');
+    const template = scenes[printedBack.ref];
+    assert.ok(template.layers.some(l => l.name === 'Type seal'));
+    assert.equal(template.layers.find(l => l.name === 'Collection number').text,
+      printedBack.asset.slice('p3d-back-'.length) + ' / 20');
     for (const face of b.layers.filter(l => l.asset?.startsWith('p3d'))) {
       const pair = layout.tracks.get(face.id).pair;
       assert.equal(pair.from.asset, face.asset);

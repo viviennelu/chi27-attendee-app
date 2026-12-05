@@ -40,6 +40,30 @@ test('each weekday is reachable directly, with exactly one vector highlight and 
   }
 });
 
+test('all five category labels share the Paper baseline and have a matching topic bubble', () => {
+  const categories = [
+    ['Paper', '#9cbdff', '#9dbef9'], ['Poster', '#a8d9a8', '#32734c'],
+    ['Panel', '#ffd970', '#8a610d'], ['Meet-Up', '#bd91eb', '#7946a6'], ['Demo', '#f2ab5e', '#a55213'],
+  ];
+  for (const height of [568, 844, 960]) {
+    let monday;
+    for (const [day, [name, fill, color]] of categories.entries()) {
+      const state = createMasterState(mondayHome, { ...defaults, homeScheduleDay: day });
+      const { layers } = adaptMobileScene(home(state), height);
+      const label = layers.find(l => l.text === name);
+      const bubble = layers.find(l => l.type === 'schedule-bubble');
+      assert.equal(bubble.text, '01');
+      assert.equal(bubble.fill, fill);
+      assert.equal(label.color, color);
+      const geometry = [label.x, label.y, label.h, label.font, label.fontWeight, label.fontSize, label.lineHeight];
+      if (day === 0) monday = geometry;
+      assert.deepEqual(geometry, monday);
+      const title = layers.find(l => l.text === titles[day]);
+      assert.ok(title.y + title.h <= label.y, 'Space above ' + name);
+    }
+  }
+});
+
 test('each suggestion opens the matching event, saves its room and time, and retains its day on Home', () => {
   let state = createMasterState(mondayHome, defaults);
   for (const [i, name] of days.entries()) {

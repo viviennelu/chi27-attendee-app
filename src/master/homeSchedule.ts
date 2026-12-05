@@ -17,6 +17,15 @@ const days = [
 type Scene = InteractiveMasterScene & { reactions: readonly FigmaReaction[] };
 const left = (index: number) => 106 + index * 47;
 const isPicker = (layer: MasterLayer) => layer.motionKey?.startsWith('week-date-picker/');
+// Use the category hues from the map recommendations. The label shares the
+// bubble's hue in a stronger shade on the white card.
+const categoryColors: Record<string, { bubble: string; label: string }> = {
+  Paper: { bubble: '#9cbdff', label: '#9dbef9' },
+  Poster: { bubble: '#a8d9a8', label: '#32734c' },
+  Panel: { bubble: '#ffd970', label: '#8a610d' },
+  'Meet-Up': { bubble: '#bd91eb', label: '#7946a6' },
+  Demo: { bubble: '#f2ab5e', label: '#a55213' },
+};
 
 /** The demo already has two Home layouts. The selected date survives returning to either layout. */
 export function populateHomeSchedule<S extends Scene>(scene: S, variables: MasterVariables, scenes: Readonly<Record<string, S>>): S {
@@ -31,16 +40,20 @@ export function populateHomeSchedule<S extends Scene>(scene: S, variables: Maste
   const pos = fields.indexOf('Research image placeholder');
   const [title, format, room, , time] = fields.slice(pos + 1);
   const type = format.split(' · ')[0];
-  const color = type === 'Poster' ? '#32734c' : '#294377';
+  const palette = categoryColors[type];
+  const mondayLabel = scenes[monday].layers.find(l => l.id === '315:45081')!;
   const layers = template.layers.filter(l => !isPicker(l)).map(l => {
+    if (l.id === '315:45081' || l.id === '315:57688') {
+      return { ...mondayLabel, id: l.id, text: type, w: 110, color: palette?.label ?? mondayLabel.color };
+    }
+    if ((l.id === '315:45061' || l.id === '315:57668') && palette) return { ...l, fill: palette.bubble };
     if (index < 2) return l;
     switch (l.id) {
-      case '315:57670': return { ...l, text: title, x: 79, y: 174, w: 175, h: 34,
-        fontSize: 14, lineHeight: 16, verticalAlign: 'center' };
+      // Two title lines fit above the shared category baseline, with a 2px gap.
+      case '315:57670': return { ...l, text: title, x: mondayLabel.x, y: mondayLabel.y - 32, w: 175, h: 30,
+        fontSize: 14, lineHeight: 15, verticalAlign: 'center' };
       case '315:57671': return { ...l, text: time.replace(/^Session time: /, ''), w: 70 };
       case '315:57672': return { ...l, text: room, w: 74 };
-      case '315:57688': return { ...l, text: type, w: 110, color };
-      case '315:57668': return { ...l, fill: type === 'Poster' ? '#a8d9a8' : '#b9d9ff' };
       default: return l;
     }
   });

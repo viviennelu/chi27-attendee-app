@@ -93,7 +93,7 @@ test('Back after either stair walk returns to the previous floor and never repla
   }
 });
 
-test('the exported attendee journey credits check-in once, opens two prepaid packs and collects their copies', () => {
+test('the exported attendee journey credits check-in once, opens two prepaid packs and reserves their copies for pickup', () => {
   const scenes = hydrateMasterScenes(readMasterData('scenes.json'));
   const defaults = restoreMasterVariables(readMasterData('variables.json'));
   let state = createMasterState('315:58115', defaults);
@@ -173,13 +173,21 @@ test('the exported attendee journey credits check-in once, opens two prepaid pac
     if (pack === 1) fire('Packs');
   }
   const toCollect = valueOf('335:9465');
+  const previousReceipt = valueOf('335:9476');
   fire('Pickup');
-  fire('Create ticket');
-  fire('Check status');
-  assert.equal(valueOf('335:9465'), 0);
-  assert.equal(valueOf('335:9466'), toCollect);
-  fire('Return gallery');
+  assert.deepEqual(viewport().hotspots.map(h => h.name), ['Back to Gallery']);
+  assert.ok(viewport().layers.some(l => l.type === 'pickup-qr'));
+  assert.equal(valueOf('335:9474'), toCollect + ' cards reserved in this ticket');
+  const ticket = valueOf('335:9635');
+  assert.match(ticket, /^CHI-\d+$/);
+  fire('Back to Gallery');
   assert.match(viewport().name, /gallery/i);
+  fire('Pickup');
+  assert.equal(valueOf('335:9635'), ticket);
+  fire('Back to Gallery');
+  assert.equal(valueOf('335:9466'), toCollect);
+  assert.equal(valueOf('236:3245'), true, 'the ticket remains pending pickup');
+  assert.equal(valueOf('335:9476'), previousReceipt);
   assert.equal(wallet(), openingBalance + 50 - 700);
   fire('Back');
   fire('QR bottom glass');
