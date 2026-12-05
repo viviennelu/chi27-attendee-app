@@ -39,6 +39,10 @@ npm test                         # interaction and component-state checks
 npx expo export --platform web   # static web build in dist/
 ```
 
+## Deploying the web version (Vercel)
+
+`vercel.json` tells Vercel to run `npm run build:web` (`expo export --platform web`) and serve the generated `dist/` folder. Import the repo in Vercel and keep the defaults; there is nothing to configure in the dashboard.
+
 ## Project layout
 
 ```
