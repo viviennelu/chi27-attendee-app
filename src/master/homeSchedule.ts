@@ -46,7 +46,7 @@ export function populateHomeSchedule<S extends Scene>(scene: S, variables: Maste
   });
   const header = template.layers.find(l => l.motionKey === 'week-date-picker/title')!;
   const label = template.layers.find(l => l.motionKey === 'week-date-picker/day-tue/label')!;
-  layers.push({ ...header, x: 24, w: 342, text: day.name + ', November ' + (23 + index) },
+  layers.push({ ...header, x: 24, w: 342, text: day.name + ', May ' + (10 + index) },
     { id: 'home-day-highlight', name: 'Selected day', motionKey: 'Home/Selected day', type: 'day-highlight',
       x: left(index) - 20, y: 126, w: 40, h: 28, fill: '#2D4897' },
     ...days.map(({ name }, i) => ({
