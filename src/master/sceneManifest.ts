@@ -55,6 +55,18 @@ const settingsScene: HydratedScene = {
 };
 
 const scheduleScene = '315:45619';
+export const checkInScene = '315:57340';
+export const attendedSessionScene = 'attended-session-notes';
+const eventCheckInFlag = 'VariableID:328:12223';
+const checkedInTitle = 'checkedInSessionTitle';
+const checkedInRoom = 'checkedInSessionRoom';
+const checkedInTime = 'checkedInSessionTime';
+const attendancePrefix = 'attendedSession/';
+const demoSession = { title: 'Animals & Nature', room: 'Exhibit Hall · Room 01', time: '' };
+export const eventNoteFields = [
+  { boxId: '315:57352', placeholderId: '315:57353', key: 'eventCheckInNotes', label: 'My event notes', placeholder: 'Capture a takeaway…' },
+  { boxId: '315:57355', placeholderId: '315:57356', key: 'eventCheckInQuestions', label: 'Questions for the presenter', placeholder: 'What would you like to ask?' },
+] as const;
 const scheduleTitle = 'savedSessionTitle';
 const scheduleRoom = 'savedSessionRoom';
 const scheduleTime = 'savedSessionTime';
@@ -119,6 +131,64 @@ function savedSessions(variables: MasterVariables) {
   return [...sessions.values()];
 }
 
+export function withScheduledCheckIn(actions: readonly FigmaAction[], variables: MasterVariables): readonly FigmaAction[] {
+  if (!actions.some(action => action.destinationId === checkInScene)) return actions;
+  const saved = savedSessions(variables);
+  const attended = attendedSessions(variables);
+  const session = saved.find(item => !attended.some(entry => entry.title === item.title)) ?? saved[0] ?? demoSession;
+  return [
+    ...eventNoteFields.flatMap(field => {
+      const value = variables[field.key];
+      const key = eventNoteKey(variables, field.key);
+      return attended.length === 1 && typeof variables[attendancePrefix + attended[0].title] !== 'string'
+        && typeof value === 'string' && variables[key] === undefined
+        ? [{ type: 'SET_VARIABLE', variableId: key, variableValue: { value } }] : [];
+    }),
+    ...attended.flatMap(item => typeof variables[attendancePrefix + item.title] !== 'string' ? [recordAttendance(item)] : []),
+    recordAttendance(session),
+    ...selectAttendedSession(session),
+    ...actions,
+    ...(variables[eventCheckInFlag] === true && !attended.some(item => item.title === session.title)
+      ? [{ type: 'SET_VARIABLE', variableId: 'VariableID:328:30214', variableValue: { value: 'Event check-in recorded' } }]
+      : []),
+  ];
+}
+
+function recordAttendance(session: typeof demoSession): FigmaAction {
+  return { type: 'SET_VARIABLE', variableId: attendancePrefix + session.title, variableValue: { value: session.room + '\n' + session.time } };
+}
+
+function selectAttendedSession(session: typeof demoSession): FigmaAction[] {
+  return [
+    { type: 'SET_VARIABLE', variableId: checkedInTitle, variableValue: { value: session.title } },
+    { type: 'SET_VARIABLE', variableId: checkedInRoom, variableValue: { value: session.room } },
+    { type: 'SET_VARIABLE', variableId: checkedInTime, variableValue: { value: session.time } },
+  ];
+}
+
+export function eventNoteKey(variables: MasterVariables, key: string): string {
+  return key + '/' + (variables[checkedInTitle] ?? demoSession.title);
+}
+
+export function eventNoteValue(variables: MasterVariables, key: string): string {
+  const title = variables[checkedInTitle] ?? demoSession.title;
+  const value = variables[eventNoteKey(variables, key)]
+    ?? (variables[attendancePrefix + title] === undefined ? variables[key] : undefined);
+  return typeof value === 'string' ? value : '';
+}
+
+function attendedSessions(variables: MasterVariables) {
+  const sessions = Object.entries(variables).flatMap(([key, value]) => {
+    if (!key.startsWith(attendancePrefix) || typeof value !== 'string') return [];
+    const [room, time = ''] = value.split('\n');
+    return [{ title: key.slice(attendancePrefix.length), room, time }];
+  });
+  if (sessions.length || variables[eventCheckInFlag] !== true) return sessions;
+  const title = variables[checkedInTitle], room = variables[checkedInRoom], time = variables[checkedInTime];
+  return [typeof title === 'string' && typeof room === 'string' && typeof time === 'string'
+    ? { title, room, time } : demoSession];
+}
+
 function scheduleDetailId(title: string, room: string, time: string) {
   return 'schedule-detail/' + JSON.stringify([title, room, time]);
 }
@@ -127,17 +197,24 @@ export function populateSchedule<S extends HydratedScene>(
   scene: S, variables: MasterVariables, scenes: Readonly<Record<string, HydratedScene>>,
 ): S {
   if (scene.id !== scheduleScene) return scene;
-  const sessions = savedSessions(variables);
+  const attended = scenes[attendedSessionScene] ? attendedSessions(variables) : [];
+  const sessions = savedSessions(variables).filter(session => !attended.some(entry => entry.title === session.title));
   const scrollId = 'my-schedule-sessions';
+  const scrollTop = 144;
   const isCardLayer = (layer: S['layers'][number]) => layer.y >= 214;
   const cardLayers = scene.layers.filter(isCardLayer);
   const cardHotspots = scene.hotspots.filter(hotspot => hotspot.y >= 214);
   const cardStride = 174;
+  const attendedTop = 214 + sessions.length * cardStride;
+  const attendedCardTop = (index: number) => attendedTop + 56 + index * 100;
   return {
     ...scene,
     layers: [
-      ...scene.layers.filter(layer => !isCardLayer(layer)).map(layer => layer.id === '315:45624'
-        ? { ...layer, text: 'Saved sessions · ' + sessions.length } : layer),
+      ...scene.layers.filter(layer => !isCardLayer(layer)).map(layer => {
+        if (layer.id === '315:45623') return { ...layer, scrollId };
+        if (layer.id === '315:45624') return { ...layer, scrollId, text: 'Saved sessions · ' + sessions.length };
+        return layer;
+      }),
       ...sessions.flatMap(({ title, room, time }, index) => cardLayers.map(layer => ({
         ...layer,
         id: layer.id + '/' + title,
@@ -146,6 +223,21 @@ export function populateSchedule<S extends HydratedScene>(
         y: layer.y + index * cardStride,
         text: layer.id === '315:45628' ? title : layer.id === '315:45629' ? room : layer.id === '315:45630' ? time : layer.text,
       }))),
+      { id: 'attended-bar', name: 'Attended Sessions', scrollId, type: 'rect',
+        x: 24, y: attendedTop, w: 342, h: 42, radius: 21, fill: '#D9E9FB' },
+      { id: 'attended-heading', name: 'Attended Sessions', scrollId, type: 'text',
+        x: 44, y: attendedTop + 10, w: 302, h: 22, text: 'Attended Sessions · ' + attended.length,
+        color: '#263D66', font: 'Rubik', fontSize: 16, fontWeight: 500 },
+      ...attended.flatMap(({ title, room, time }, index) => [
+        { id: 'attended-card/' + title, name: 'Attended event', scrollId, type: 'rect' as const,
+          x: 24, y: attendedCardTop(index), w: 342, h: 88, radius: 18, fill: '#FFFFFF' },
+        { id: 'attended-title/' + title, name: title, scrollId, type: 'text' as const,
+          x: 42, y: attendedCardTop(index) + 10, w: 306, h: 42, text: title,
+          color: '#263D66', font: 'Rubik', fontSize: 18, fontWeight: 600 },
+        { id: 'attended-subtitle/' + title, name: 'Open notes', scrollId, type: 'text' as const,
+          x: 42, y: attendedCardTop(index) + 56, w: 306, h: 22, text: time ? room + ' · ' + time + '  ›' : 'View notes and questions  ›',
+          color: '#263D66', font: 'Rubik', fontSize: 14 },
+      ]),
     ],
     hotspots: [
       ...scene.hotspots.filter(hotspot => hotspot.y < 214),
@@ -160,10 +252,18 @@ export function populateSchedule<S extends HydratedScene>(
           }],
         }));
       }),
+      ...attended.map((session, index) => ({
+        id: 'attended-card/' + session.title, name: session.title + ', view notes and questions', scrollId,
+        x: 24, y: attendedCardTop(index), w: 342, h: 88,
+        reactions: [{ trigger: { type: 'ON_CLICK' }, actions: [...selectAttendedSession(session), {
+          type: 'NODE', navigation: 'NAVIGATE', destinationId: attendedSessionScene,
+        }] }],
+      })),
     ],
     scrolls: [{
-      id: scrollId, name: 'Saved sessions', direction: 'VERTICAL', x: 0, y: 206,
-      w: scene.width, h: scene.height - 206, contentW: scene.width, contentH: sessions.length * cardStride + 8,
+      id: scrollId, name: 'Schedule sessions', direction: 'VERTICAL', x: 0, y: scrollTop,
+      w: scene.width, h: scene.height - scrollTop, contentW: scene.width,
+      contentH: attendedTop - scrollTop + 58 + attended.length * 100,
     }],
   };
 }
@@ -209,6 +309,21 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
     let layers = background?.type === 'rect' && content.some(layer => layer.text === 'EVENT DETAILS')
       ? [{ ...background, squareBottomCorners: true }, ...content]
       : scene.layers;
+    if (scene.scrolls?.some(scroll => scroll.name === 'Scrollable recommendations')) {
+      layers = layers.map(layer => {
+        if (layer.text?.trim() !== 'Pittsburgh Ballroom  ›' || !layer.clip) return layer;
+        const width = 144;
+        const right = layer.clip.x + layer.clip.w - 12;
+        return { ...layer, x: right - width, w: width, align: 'right' };
+      });
+    }
+    if (id === checkInScene) {
+      layers = layers.filter(layer => !eventNoteFields.some(field => field.placeholderId === layer.id)).map(layer => {
+        if (layer.id === '315:57347') return { ...layer, h: 44, fontSize: 19, bindings: { text: checkedInTitle } };
+        if (layer.id === '315:57348') return { ...layer, y: 333, bindings: { text: checkedInRoom } };
+        return layer;
+      });
+    }
     if (/^Home —/.test(scene.name)) {
       layers = layers.flatMap(layer => layer.name === 'CHI wave footer' ? [{
         id: layer.id + '/gold-fill', name: 'Gold below the bridge', type: 'rect' as const,
@@ -251,6 +366,18 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
         : layer);
     }
     const hotspots: MasterHotspot[] = scene.hotspots.map(hydrateOwner).map(hotspot => {
+      if (id === checkInScene && hotspot.name === 'Save & return to schedule') {
+        return {
+          ...hotspot,
+          reactions: hotspot.reactions.map(reaction => ({
+            trigger: reaction.trigger,
+            actions: [
+              ...(reaction.actions ?? (reaction.action ? [reaction.action] : [])),
+              { type: 'NODE', navigation: 'SCROLL_TO', destinationId: 'attended-heading' },
+            ],
+          })),
+        };
+      }
       if (id === '315:57467' && hotspot.id === '315:57667') {
         return {
           ...hotspot, name: 'Human–AI Interaction',
@@ -312,6 +439,21 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
         };
       }
     }
+  }
+  const checkIn = scenes[checkInScene];
+  if (checkIn) {
+    scenes[attendedSessionScene] = {
+      ...checkIn, id: attendedSessionScene, name: 'Attended session notes',
+      layers: checkIn.layers.flatMap(layer => {
+        if (layer.id === '328:30216') return [];
+        if (layer.id === '315:57342') return [{ ...layer, text: 'Attended session' }];
+        if (layer.id === '315:57345') return [{ ...layer, text: 'Session notes' }];
+        return [layer];
+      }),
+      hotspots: checkIn.hotspots.map(hotspot => ({
+        ...hotspot, reactions: [{ trigger: { type: 'ON_CLICK' }, actions: [{ type: 'BACK' }] }],
+      })),
+    };
   }
   return scenes;
 }

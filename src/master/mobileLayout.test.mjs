@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { adaptMobileScene } from './mobileLayout.ts';
-import { hydrateMasterScenes } from './sceneManifest.ts';
+import { adaptMobileScene, isEventDetailsScene } from './mobileLayout.ts';
+import { attendedSessionScene, checkInScene, eventNoteFields, hydrateMasterScenes } from './sceneManifest.ts';
 import { prepareFriendScene, friendTileAsset } from './friendScenes.ts';
 
 const require = createRequire(import.meta.url);
@@ -11,6 +11,36 @@ const scenes = hydrateMasterScenes(require('./generated/scenes.json'));
 const at = (id, height) => adaptMobileScene(scenes[id], height);
 const named = (nodes, name) => nodes.find(n => n.name === name);
 const close = (a, b) => assert.ok(Math.abs(a - b) < .01, `${a} differs from ${b}`);
+
+test('event details fit the viewport while entry artwork starts below it', () => {
+  for (const scene of Object.values(scenes).filter(isEventDetailsScene)) {
+    for (const height of [420, 598, 720, 960]) {
+      const fitted = adaptMobileScene(scene, height);
+      const sheet = fitted.layers[0];
+      assert.equal(fitted.height, height);
+      assert.equal(sheet.w, scene.width);
+      if (scene.layers[0].y >= scene.height) close(sheet.y, height);
+      else {
+        assert.ok(sheet.y >= 0);
+        close(sheet.y + sheet.h, height);
+        assert.ok(fitted.hotspots.every(h => h.y >= 0 && h.y + h.h <= height));
+      }
+    }
+  }
+});
+
+test('check-in and attended notes fit both fields and the return button in one viewport', () => {
+  for (const [id, height] of [checkInScene, attendedSessionScene].flatMap(id =>
+    [420, 566, 720, 844, 960].map(height => [id, height]))) {
+    const scene = at(id, height);
+    const fields = eventNoteFields.map(field => scene.layers.find(layer => layer.id === field.boxId));
+    const done = named(scene.hotspots, 'Save & return to schedule');
+    assert.equal(scene.height, height);
+    assert.ok(scene.layers.every(layer => layer.y >= 0 && layer.y + layer.h <= height));
+    assert.ok(fields[0].y + fields[0].h < fields[1].y);
+    assert.ok(fields[1].y + fields[1].h < done.y && done.y + done.h <= height);
+  }
+});
 
 test('Friends fits the viewport and keeps Add more friends visible and tappable', () => {
   for (const height of [300, 566, 720, 844, 960]) {

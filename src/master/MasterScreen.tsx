@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  BackHandler, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View,
+  BackHandler, PanResponder, Platform, Pressable, ScrollView, StyleSheet, TextInput, View,
   type LayoutChangeEvent, type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,8 +16,8 @@ import { demoFriend, savedFriendCard, savedFriendCardKey, snapshotFriendCard } f
 import { prepareFriendScene } from './friendScenes';
 import { warmUpcomingPackArt } from './packArtwork';
 import { projectMasterScene } from './projectVariants';
-import { adaptMobileScene } from './mobileLayout';
-import { hydrateMasterScenes, populateSchedule, scheduleDisplayValues } from './sceneManifest';
+import { adaptMobileScene, isEventDetailsScene } from './mobileLayout';
+import { attendedSessionScene, checkInScene, eventNoteFields, eventNoteKey, eventNoteValue, hydrateMasterScenes, populateSchedule, scheduleDisplayValues, withScheduledCheckIn } from './sceneManifest';
 import { restoreMasterVariables } from './demoWallet';
 import { isDecorativeTimer, MasterReducedMotion } from './DecorativeMotion';
 import {
@@ -185,7 +185,7 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
       type: 'SET_VARIABLE', variableId: savedFriendCardKey,
       variableValue: { type: 'STRING', resolvedType: 'STRING', value: snapshotFriendCard(demoFriend) },
     }] : actions;
-    setState(prev => prev && applyMasterActions(prev, scanActions, {
+    setState(prev => prev && applyMasterActions(prev, withScheduledCheckIn(scanActions, prev.variables), {
       expectedNavigationVersion: version, sourceNodeId: source?.id, rememberCurrentRoute,
       instanceId: source?.instancePath?.[source.instancePath.length - 1],
       changeTargets: source?.changeTargets, resolveFrame: id => scenes[id]?.id,
@@ -319,8 +319,9 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
   }]}>
     <View ref={root} testID={'master-screen-' + scene.id} style={s.stage} onLayout={onLayout} {...pan.panHandlers}>
       <ScrollView ref={pageScroll} style={s.page} nestedScrollEnabled bounces={false}
-        contentInsetAdjustmentBehavior="never" disableScrollViewPanResponder
-        scrollEnabled={Platform.OS === 'web' || scrollRoom > 1} showsVerticalScrollIndicator={false}
+        contentInsetAdjustmentBehavior="never" disableScrollViewPanResponder keyboardShouldPersistTaps="handled"
+        scrollEnabled={!isEventDetailsScene(scene) && (Platform.OS === 'web' || scrollRoom > 1)}
+        showsVerticalScrollIndicator={false}
         scrollEventThrottle={16} onScroll={event => {
           scrollY.current = event.nativeEvent.contentOffset.y;
           pageOffsets.set(scene.id, scrollY.current);
@@ -343,6 +344,23 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
                 {pageClick && <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
                   accessibilityLabel={scene.name} onPress={() => fire(pageClick)} />}
                 {controls()}
+                {(scene.id === checkInScene || scene.id === attendedSessionScene) && eventNoteFields.map(field => {
+                  const box = scene.layers.find(layer => layer.id === field.boxId);
+                  if (!box) return null;
+                  const key = eventNoteKey(state.variables, field.key);
+                  const fieldScale = box.w / 342;
+                  return <TextInput key={field.key} testID={field.key} accessibilityLabel={field.label}
+                    multiline textAlignVertical="top" placeholder={field.placeholder} placeholderTextColor="#526583"
+                    value={eventNoteValue(state.variables, field.key)}
+                    onChangeText={text => setState(prev => prev && applyMasterActions(prev, [{
+                      type: 'SET_VARIABLE', variableId: key, variableValue: { value: text },
+                    }], { expectedNavigationVersion: version }))}
+                    style={[s.eventNoteInput, {
+                      left: box.x + 12 * fieldScale, top: box.y + 10 * fieldScale,
+                      width: box.w - 24 * fieldScale, height: box.h - 20 * fieldScale,
+                      fontSize: 14 * fieldScale, padding: 4 * fieldScale,
+                    }]} />;
+                })}
               </MasterScene>
             </MasterTransition>
             {timers}
@@ -356,4 +374,7 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
 const s = StyleSheet.create({
   stage: { flex: 1, backgroundColor: '#fff', overflow: 'hidden' },
   page: { flex: 1 },
+  eventNoteInput: {
+    position: 'absolute', fontFamily: 'Rubik_400Regular', color: '#263D66',
+  },
 });

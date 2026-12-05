@@ -1,6 +1,7 @@
 import type { MasterBounds, MasterClip, MasterLayer, MasterScroll } from './MasterScene';
 import type { InteractiveMasterScene } from './projectVariants';
 import { adaptPackScene } from './packLayout.ts';
+import { attendedSessionScene, checkInScene } from './sceneManifest.ts';
 
 type LayoutNode = MasterBounds & {
   name: string; id: string; motionKey?: string; scrollId?: string; clip?: MasterClip;
@@ -11,6 +12,10 @@ const still: Placement = {};
 const baseHeight = 844;
 const baseWidth = 390;
 const fullHeight = (n: MasterBounds) => n.y === 0 && n.h === baseHeight;
+
+export function isEventDetailsScene(scene: InteractiveMasterScene): boolean {
+  return scene.layers.some(layer => layer.text === 'EVENT DETAILS');
+}
 
 function placeBounds(bounds: MasterBounds, { dy = 0, scale = 1, height }: Placement) {
   return {
@@ -126,6 +131,10 @@ function venueLayout(scene: InteractiveMasterScene, h: number): Layout {
     return { height: h, place: node => node.name === 'Done' ? { dy: doneTop - 750 }
       : { dy: h < 520 ? -24 : 0 } };
   }
+  if (scene.id === attendedSessionScene || scene.id === checkInScene) {
+    const scale = Math.min(1, h / baseHeight);
+    return { height: h, place: () => ({ scale, dy: (h - baseHeight * scale) / 2 }) };
+  }
   if (scene.id === '315:45375') {
     // This intermediate frame is one composed zoom between Home and the map.
     // It must share their viewport throughout the transition.
@@ -144,9 +153,16 @@ function venueLayout(scene: InteractiveMasterScene, h: number): Layout {
     return { height: h, place: n => n.id === '315:56194' ? { height: Math.max(0, h - n.y - 30) } : still };
   }
   if (scene.layers.some(l => l.name === 'Camera viewfinder')) return scannerLayout(h);
-  if (/^(Patient-Centered AI — |Event sheet — |Import My Schedule — )/.test(scene.name)) {
-    const min = scene.name.startsWith('Import My Schedule') ? 330 : 650;
-    const height = Math.max(h, min);
+  if (isEventDetailsScene(scene)) {
+    const sheet = scene.layers[0];
+    const scale = Math.min(1, h / sheet.h);
+    const top = sheet.y >= baseHeight ? h : h - sheet.h * scale;
+    return { height: h, place: node => node.id === sheet.id
+      ? { dy: top - sheet.y, height: sheet.h * scale }
+      : { scale, dy: top - sheet.y * scale } };
+  }
+  if (scene.name.startsWith('Import My Schedule — ')) {
+    const height = Math.max(h, 330);
     return { height, place: () => ({ dy: height - baseHeight }) };
   }
   if (/venue overview/i.test(scene.name)) {

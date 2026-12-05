@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { restoreMasterVariables } from './demoWallet.ts';
 import { projectMasterScene } from './projectVariants.ts';
-import { hydrateMasterScenes } from './sceneManifest.ts';
+import { attendedSessionScene, checkInScene, eventNoteFields, eventNoteKey, eventNoteValue, hydrateMasterScenes, populateSchedule, withScheduledCheckIn } from './sceneManifest.ts';
 import {
   activeMasterFrame, applyMasterActions, backMasterState, createMasterState,
   evaluateValue, isAutomaticMapStep, matchesTrigger, reactionActions, scheduleMasterTimers, transitionDurationMs,
@@ -17,6 +17,54 @@ const expression = (resolvedType, expressionFunction, ...expressionArguments) =>
 const node = (navigation, destinationId) => ({ type: 'NODE', navigation, destinationId });
 const set = (variableId, variableValue) => ({ type: 'SET_VARIABLE', variableId, variableValue });
 const readMasterData = file => JSON.parse(readFileSync(new URL('./generated/' + file, import.meta.url), 'utf8'));
+
+test('checked-in event notes survive reload and reopen from Attended Sessions without granting points', () => {
+  const scenes = hydrateMasterScenes(readMasterData('scenes.json'));
+  const defaults = restoreMasterVariables(readMasterData('variables.json'));
+  const schedule = scenes['315:45619'];
+  const press = (state, hotspot) => applyMasterActions(state, withScheduledCheckIn(reactionActions(hotspot.reactions[0]), state.variables));
+  assert.equal(populateSchedule(schedule, defaults, scenes).hotspots.some(h => h.id.startsWith('attended-card/')), false);
+
+  const scanner = scenes['315:56161'];
+  const saved = {
+    ...defaults,
+    'savedSession/Patient-Centered AI': 'Room 321\n11:15 AM',
+    'savedSession/Human–AI Interaction': 'Exhibit Hall\n10:15 AM',
+  };
+  let state = press(createMasterState(scanner.id, saved), scanner.hotspots.find(h => h.name === 'Test event QR'));
+  assert.equal(activeMasterFrame(state), checkInScene);
+  assert.equal(state.variables.checkedInSessionTitle, 'Patient-Centered AI');
+  assert.equal(state.variables.checkedInSessionRoom, 'Room 321');
+  const entries = ['Try a different study design.\nCompare results.', 'How did you recruit participants?'];
+  state = applyMasterActions(state, eventNoteFields.map((field, index) =>
+    set(eventNoteKey(state.variables, field.key), { value: entries[index] })));
+  state = press(state, scenes[checkInScene].hotspots.find(h => h.name === 'Save & return to schedule'));
+  assert.equal(activeMasterFrame(state), schedule.id);
+  assert.equal(state.scrollRequest?.nodeId, 'attended-heading');
+
+  const restored = restoreMasterVariables(defaults, JSON.parse(JSON.stringify(state.variables)));
+  const page = populateSchedule(schedule, restored, scenes);
+  assert.equal(page.layers.find(l => l.id === 'attended-heading').text, 'Attended Sessions · 1');
+  assert.equal(page.layers.find(l => l.id === 'attended-title/Patient-Centered AI').text, 'Patient-Centered AI');
+  assert.equal(page.layers.find(l => l.id === '315:45624').text, 'Saved sessions · 1');
+  assert.ok(!page.layers.some(l => l.id === '315:45628/Patient-Centered AI'));
+  assert.ok(page.layers.some(l => l.id === '315:45628/Human–AI Interaction'));
+  for (const id of ['315:45623', '315:45624', '315:45628/Human–AI Interaction', 'attended-heading']) {
+    assert.equal(page.layers.find(l => l.id === id).scrollId, page.scrolls[0].id);
+  }
+  const reopened = press(createMasterState(schedule.id, restored), page.hotspots.find(h => h.id === 'attended-card/Patient-Centered AI'));
+  assert.equal(activeMasterFrame(reopened), attendedSessionScene);
+  assert.deepEqual(eventNoteFields.map(field => eventNoteValue(reopened.variables, field.key)), entries);
+  assert.equal(reopened.variables['VariableID:328:12215'], state.variables['VariableID:328:12215']);
+  assert.equal(activeMasterFrame(press(reopened, scenes[attendedSessionScene].hotspots[0])), schedule.id);
+
+  const next = press(createMasterState(scanner.id, restored), scanner.hotspots.find(h => h.name === 'Test event QR'));
+  assert.equal(next.variables.checkedInSessionTitle, 'Human–AI Interaction');
+  assert.equal(eventNoteValue(next.variables, eventNoteFields[0].key), '');
+  const nextPage = populateSchedule(schedule, next.variables, scenes);
+  assert.equal(nextPage.layers.find(l => l.id === 'attended-heading').text, 'Attended Sessions · 2');
+  assert.equal(nextPage.layers.find(l => l.id === '315:45624').text, 'Saved sessions · 0');
+});
 
 test('Back after either stair walk returns to the previous floor and never replays an animation frame', () => {
   const scenes = hydrateMasterScenes(readMasterData('scenes.json'));
