@@ -245,7 +245,7 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
       const offset = 194 - background.y;
       if (!scenes[detailId] || offset === 0) {
         scenes[detailId] = {
-          ...scenes[id], id: detailId, background: '#1420334d',
+          ...scenes[id], id: detailId, name: 'Event sheet — ' + title, background: '#1420334d',
           layers: layers.map(layer => ({ ...layer, y: layer.y + offset })),
           hotspots: hotspots.map(hotspot => ({
             ...hotspot, y: hotspot.y + offset,

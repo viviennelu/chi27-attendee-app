@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  BackHandler, PanResponder, Platform, Pressable, StyleSheet, View,
+  BackHandler, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View,
   type LayoutChangeEvent, type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ import { MasterTransition } from './MasterTransition';
 import { myChiCardLayers } from './MyChiCard';
 import { warmUpcomingPackArt } from './packArtwork';
 import { projectMasterScene } from './projectVariants';
+import { adaptMobileScene } from './mobileLayout';
 import { hydrateMasterScenes, populateSchedule, scheduleDisplayValues } from './sceneManifest';
 import { restoreMasterVariables } from './demoWallet';
 import { isDecorativeTimer, MasterReducedMotion } from './DecorativeMotion';
@@ -107,6 +108,9 @@ function MasterPlayer({ state, setState }: {
   const reduced = useReducedMotion();
   const root = useRef<ViewInstance>(null);
   const scrollOffsets = useRef(new Map<string, MasterScrollPosition>()).current;
+  const pageScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const pageOffsets = useRef(new Map<string, number>()).current;
+  const scrollY = useRef(0);
   const origin = useRef({ x: 0, y: 0 });
   const [size, setSize] = useState({ w: 0, h: 0 });
   const onLayout = useCallback((e: LayoutChangeEvent) => {
@@ -116,11 +120,27 @@ function MasterPlayer({ state, setState }: {
   }, []);
   const raw = scenes[activeMasterFrame(state)];
   const displayValues = useMemo(() => scheduleDisplayValues(state.variables), [state.variables]);
-  const scene = useMemo(() => projectMasterScene(populateSchedule(raw, state.variables, scenes), state.variants, scenes) as Scene,
-    [raw, state.variants, state.variables]);
+  // Use the same available column as onboarding. A short browser window changes
+  // the space between controls, never the aspect ratio of the art or the text.
+  const columnWidth = size.w > 600 ? Math.min(430, size.w) : size.w;
+  const scale = columnWidth / raw.width;
+  const viewportHeight = scale > 0 ? size.h / scale : raw.height;
+  const layoutScene = useCallback((frame: Scene) =>
+    adaptMobileScene(projectMasterScene(populateSchedule(frame, state.variables, scenes), state.variants, scenes) as Scene, viewportHeight),
+  [state.variables, state.variants, viewportHeight]);
+  const scene = useMemo(() => layoutScene(raw), [raw, layoutScene]);
+  const underlays = useMemo(() => state.overlays.length
+    ? [state.frameId, ...state.overlays.slice(0, -1)].map(id => layoutScene(scenes[id])) : [],
+  [state.frameId, state.overlays, layoutScene]);
+  const contentHeight = scene.height * scale;
+  const scrollRoom = Math.max(0, contentHeight - size.h);
+  useLayoutEffect(() => {
+    const y = Math.min(scrollRoom, pageOffsets.get(scene.id) ?? 0);
+    if (Math.abs(scrollY.current - y) > 0.5) pageScroll.current?.scrollTo({ y, animated: false });
+    scrollY.current = y;
+  }, [scene.id, scrollRoom, pageOffsets]);
   useEffect(() => { warmUpcomingPackArt(scene.id, scenes); }, [scene.id]);
   const taps = useMemo(() => scene.hotspots.filter(h => visible(h, state.variables)), [scene, state.variables]);
-  const scale = Math.min(size.w / scene.width, size.h / scene.height);
   const version = state.navigationVersion;
   const fire: Fire = useCallback((reaction, source) => {
     setState(prev => prev && applyMasterActions(prev, reactionActions(reaction), {
@@ -164,6 +184,7 @@ function MasterPlayer({ state, setState }: {
   const mapPanelTop = scene.layers.find(layer => layer.asset === 'a1vx66i5bxx25r')?.y ?? scene.height;
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponderCapture: ({ nativeEvent }) => {
+      root.current?.measureInWindow((x, y) => { origin.current = { x, y }; });
       dragStart.current = { x: nativeEvent.pageX, y: nativeEvent.pageY };
       return false;
     },
@@ -174,7 +195,7 @@ function MasterPlayer({ state, setState }: {
       const dy = nativeEvent.pageY - start.y;
       if (Math.hypot(dx, dy) < 13) return false;
       const x = (start.x - origin.current.x - (size.w - scene.width * scale) / 2) / scale;
-      const y = (start.y - origin.current.y - (size.h - scene.height * scale) / 2) / scale;
+      const y = (start.y - origin.current.y + scrollY.current) / scale;
       if (mapExitArrow) {
         if (x < 0 || x >= scene.width || y < 0 || y >= mapPanelTop
           || scene.scrolls?.some(scroll => hit(scroll, x, y))) return false;
@@ -183,6 +204,7 @@ function MasterPlayer({ state, setState }: {
         drag.current = { reaction, source: mapExitArrow };
         return true;
       }
+      if (scrollRoom > 1 && Math.abs(dy) > Math.abs(dx)) return false;
       for (let i = taps.length - 1; i >= 0; i--) {
         const h = taps[i];
         const reaction = h.reactions.find(r => handles(r, { type: 'drag' }));
@@ -210,7 +232,7 @@ function MasterPlayer({ state, setState }: {
       drag.current = null;
       dragStart.current = null;
     },
-  }), [scene, scale, size, taps, fire, mapExitArrow, mapPanelTop]);
+  }), [scene, scale, scrollRoom, size.w, taps, fire, mapExitArrow, mapPanelTop]);
 
   function controls(scroll?: MasterScroll) {
     return taps.filter(h => h.scrollId === scroll?.id).map(h => {
@@ -249,27 +271,46 @@ function MasterPlayer({ state, setState }: {
   }
   const componentKey = (scene.instances ?? []).map(i => state.variants[i.id] ?? '').join('|');
   const sceneKey = scene.id + '/' + componentKey;
-  return <MasterReducedMotion.Provider value={reduced}><View style={[s.stage, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+  return <MasterReducedMotion.Provider value={reduced}><View style={[s.stage, {
+    paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right,
+  }]}>
     <View ref={root} testID={'master-screen-' + scene.id} style={s.stage} onLayout={onLayout} {...pan.panHandlers}>
-      {scale > 0 && <View style={{ position: 'absolute', width: scene.width, height: scene.height,
-        left: (size.w - scene.width) / 2, top: (size.h - scene.height) / 2, transform: [{ scale }] }}>
-        {state.overlays.length > 0 && [state.frameId, ...state.overlays.slice(0, -1)].map((id, i) =>
-          <View key={i + '/' + id} style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <MasterScene scene={projectMasterScene(populateSchedule(scenes[id], state.variables, scenes), state.variants, scenes)} values={displayValues} templates={scenes} scrollOffsets={scrollOffsets} />
-          </View>)}
-        <MasterTransition sceneKey={sceneKey} sceneName={scene.name} transition={state.lastTransition}
-          width={scene.width} height={scene.height} layers={myChiCardLayers(scene.id, scene.layers)} reducedMotion={reduced} values={displayValues}>
-          <MasterScene scene={scene} values={displayValues} templates={scenes} scrollRequest={scrollRequest}
-            renderScrollOverlay={controls} scrollOffsets={scrollOffsets}>
-            {pageClick && <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
-              accessibilityLabel={scene.name} onPress={() => fire(pageClick)} />}
-            {controls()}
-          </MasterScene>
-        </MasterTransition>
-        {timers}
-      </View>}
+      <ScrollView ref={pageScroll} style={s.page} nestedScrollEnabled bounces={false}
+        contentInsetAdjustmentBehavior="never" disableScrollViewPanResponder
+        scrollEnabled={Platform.OS === 'web' || scrollRoom > 1} showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16} onScroll={event => {
+          scrollY.current = event.nativeEvent.contentOffset.y;
+          pageOffsets.set(scene.id, scrollY.current);
+        }}>
+        {scale > 0 && <View style={{ width: size.w, height: contentHeight, overflow: 'hidden' }}>
+          <View testID="master-layout" style={{
+            position: 'absolute', width: scene.width, height: scene.height,
+            left: (size.w - scene.width) / 2, top: (contentHeight - scene.height) / 2, transform: [{ scale }],
+          }}>
+            {underlays.map((underlay, i) =>
+              <View key={i + '/' + underlay.id} style={StyleSheet.absoluteFill} pointerEvents="none"
+                accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <MasterScene scene={underlay} values={displayValues} templates={scenes} scrollOffsets={scrollOffsets} />
+              </View>)}
+            <MasterTransition sceneKey={sceneKey} sceneName={scene.name} transition={state.lastTransition}
+              width={scene.width} height={scene.height} layers={myChiCardLayers(scene.id, scene.layers)}
+              reducedMotion={reduced} values={displayValues}>
+              <MasterScene scene={scene} values={displayValues} templates={scenes} scrollRequest={scrollRequest}
+                renderScrollOverlay={controls} scrollOffsets={scrollOffsets}>
+                {pageClick && <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
+                  accessibilityLabel={scene.name} onPress={() => fire(pageClick)} />}
+                {controls()}
+              </MasterScene>
+            </MasterTransition>
+            {timers}
+          </View>
+        </View>}
+      </ScrollView>
     </View>
   </View></MasterReducedMotion.Provider>;
 }
 
-const s = StyleSheet.create({ stage: { flex: 1, backgroundColor: '#fff', overflow: 'hidden' } });
+const s = StyleSheet.create({
+  stage: { flex: 1, backgroundColor: '#fff', overflow: 'hidden' },
+  page: { flex: 1 },
+});
