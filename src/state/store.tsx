@@ -33,7 +33,7 @@ type Store = {
   startEdit: () => void;
   cancelEdit: () => void;
   saveEdit: () => boolean;
-  restart: () => void;
+  restart: (screen?: 'welcome' | 'step') => void;
   toast: (msg: string) => void;
 };
 
@@ -150,9 +150,9 @@ export function StoreProvider({ children, onReady }: { children: React.ReactNode
       return true;
     };
 
-    const restart = () => {
+    const restart = (screen: 'welcome' | 'step' = 'welcome') => {
       setUiState(initialUi());
-      setP(blankProfile());
+      setP({ ...blankProfile(), screen });
     };
 
     return { p, ui, update, setUi, navigate, goStep, finishOnboarding, startEdit, cancelEdit, saveEdit, restart, toast };

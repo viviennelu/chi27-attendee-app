@@ -27,7 +27,32 @@ type HydratedScene = InteractiveMasterScene & { reactions: readonly FigmaReactio
 const drawerLinks = [
   { layerId: '315:45598', name: 'My Cards', destinationId: '328:15712' },
   { layerId: '315:45600', name: 'Profile', destinationId: '315:56181' },
+  { layerId: '315:45602', name: 'Settings', destinationId: 'settings' },
 ];
+
+const settingsScene: HydratedScene = {
+  id: 'settings', name: 'Settings', width: 390, height: 844, background: '#F3F7FF',
+  layers: [
+    { id: 'settings-back-label', name: 'Back', type: 'text', text: '‹', x: 24, y: 38, w: 40, h: 44,
+      font: 'Rubik', fontSize: 34, color: '#283D66' },
+    { id: 'settings-title', name: 'Settings', type: 'text', text: 'Settings', x: 68, y: 45, w: 298, h: 38,
+      font: 'Rubik', fontSize: 28, fontWeight: 700, color: '#283D66' },
+    { id: 'settings-restart-help', name: 'Restart help', type: 'text', x: 24, y: 110, w: 342, h: 52,
+      text: 'Start over with a new survey and attendee profile.', font: 'Rubik', fontSize: 16, color: '#283D66' },
+    { id: 'settings-restart-background', name: 'Restart button', type: 'rect', x: 24, y: 174, w: 342, h: 54,
+      fill: '#30458E', radius: 27 },
+    { id: 'settings-restart-label', name: 'Restart Experience', type: 'text', text: 'Restart Experience',
+      x: 24, y: 174, w: 342, h: 54, font: 'Rubik', fontSize: 16, fontWeight: 600,
+      align: 'center', verticalAlign: 'center', color: '#FFFFFF' },
+  ],
+  hotspots: [
+    { id: 'settings-back', name: 'Back', x: 16, y: 36, w: 48, h: 48,
+      reactions: [{ trigger: { type: 'ON_CLICK' }, actions: [{ type: 'BACK' }] }] },
+    { id: 'settings-restart', name: 'Restart Experience', x: 24, y: 174, w: 342, h: 54,
+      reactions: [{ trigger: { type: 'ON_CLICK' }, actions: [{ type: 'RESTART_EXPERIENCE' }] }] },
+  ],
+  reactions: [],
+};
 
 const scheduleScene = '315:45619';
 const scheduleTitle = 'savedSessionTitle';
@@ -35,6 +60,26 @@ const scheduleRoom = 'savedSessionRoom';
 const scheduleTime = 'savedSessionTime';
 const savedSessionPrefix = 'savedSession/';
 const savedButtonPrefix = 'savedSessionButton/';
+const tuesdayEventId = 'event-human-ai-interaction';
+
+function tuesdayEventScene(scenes: PackedMasterManifest['scenes']): PackedScene {
+  const template = scenes['315:55446'];
+  const home = scenes['315:57467'];
+  const homeText = (id: string) => home.layers.find(layer => layer.id === id)?.text;
+  const title = homeText('315:57670') ?? 'Human–AI Interaction';
+  const replacements: Readonly<Record<string, string>> = {
+    '315:55453': title,
+    '315:55455': homeText('315:57688') ?? 'Poster',
+    '315:55456': homeText('315:57672') ?? 'Exhibit Hall',
+    '315:55458': 'Session time: ' + (homeText('315:57671') ?? '10:15 AM'),
+    '315:55459': 'Session details to be confirmed.',
+  };
+  return {
+    ...template, id: tuesdayEventId, name: 'Event sheet — ' + title,
+    layers: template.layers.map(layer => replacements[layer.id]
+      ? { ...layer, text: replacements[layer.id] } : layer),
+  };
+}
 
 const eastMapScenes = new Set(['315:45693', '315:50640', '315:51063']);
 const eastMapLabelWidths: Readonly<Record<string, number>> = {
@@ -156,8 +201,8 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
     }) };
   }
 
-  const scenes: Record<string, HydratedScene> = {};
-  for (const [id, scene] of Object.entries(manifest.scenes)) {
+  const scenes: Record<string, HydratedScene> = { [settingsScene.id]: settingsScene };
+  for (const [id, scene] of Object.entries({ ...manifest.scenes, [tuesdayEventId]: tuesdayEventScene(manifest.scenes) })) {
     const [background, ...content] = scene.layers;
     let layers = background?.type === 'rect' && content.some(layer => layer.text === 'EVENT DETAILS')
       ? [{ ...background, squareBottomCorners: true }, ...content]
@@ -204,6 +249,16 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
         : layer);
     }
     const hotspots: MasterHotspot[] = scene.hotspots.map(hydrateOwner).map(hotspot => {
+      if (id === '315:57467' && hotspot.id === '315:57667') {
+        return {
+          ...hotspot, name: 'Human–AI Interaction',
+          reactions: hotspot.reactions.map(reaction => ({
+            ...reaction,
+            actions: (reaction.actions ?? (reaction.action ? [reaction.action] : [])).map(action =>
+              action.destinationId === '315:55478' ? { ...action, destinationId: tuesdayEventId } : action),
+          })),
+        };
+      }
       if (!title || !room || !time) return hotspot;
       return {
         ...hotspot,

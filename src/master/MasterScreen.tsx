@@ -104,6 +104,7 @@ export default function MasterScreen() {
 function MasterPlayer({ state, setState }: {
   state: MasterState; setState: React.Dispatch<React.SetStateAction<MasterState | null>>;
 }) {
+  const { restart } = useStore();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const root = useRef<ViewInstance>(null);
@@ -144,12 +145,17 @@ function MasterPlayer({ state, setState }: {
   const version = state.navigationVersion;
   const rememberCurrentRoute = !isAutomaticMapStep(raw);
   const fire: Fire = useCallback((reaction, source) => {
-    setState(prev => prev && applyMasterActions(prev, reactionActions(reaction), {
+    const actions = reactionActions(reaction);
+    if (actions.length === 1 && actions[0].type === 'RESTART_EXPERIENCE') {
+      restart('step');
+      return;
+    }
+    setState(prev => prev && applyMasterActions(prev, actions, {
       expectedNavigationVersion: version, sourceNodeId: source?.id, rememberCurrentRoute,
       instanceId: source?.instancePath?.[source.instancePath.length - 1],
       changeTargets: source?.changeTargets, resolveFrame: id => scenes[id]?.id,
     }));
-  }, [version, setState, rememberCurrentRoute]);
+  }, [version, setState, rememberCurrentRoute, restart]);
   const input = useCallback((value: MasterInput) => {
     const page = scene.reactions.find(r => handles(r, value));
     if (page) { fire(page); return true; }
