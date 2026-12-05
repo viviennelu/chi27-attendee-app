@@ -46,6 +46,8 @@ export function adaptPackScene<T extends InteractiveMasterScene>(scene: T, heigh
   const detail = name.includes('CHI / Card details');
   const packState = name === 'Digital pack · More points needed' || name.startsWith('CHI / Pack states /');
   if (scene.width !== width || scene.height !== originalHeight || !(summary || choices || opening || draw || detail || packState)) return;
+  // When the phone rotates, keep type and artwork readable in the host's scrolling stage.
+  height = Math.max(560, height);
   if (height === originalHeight) return scene;
 
   const delta = height - originalHeight;

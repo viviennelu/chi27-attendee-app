@@ -65,3 +65,11 @@ test('short screens scroll pack choices and awards while footer buttons stay rea
     assert.equal(adaptPackScene(scenes[id], 844), scenes[id]);
   }
 });
+
+test('a landscape-height window keeps artwork usable in the scrolling page', () => {
+  const adapted = adaptPackScene(scenes['328:20382'], 310);
+  const print = layer(adapted, 'Front print');
+  assert.ok(adapted.height > 310 && print.h > 220);
+  assert.ok(print.y > layer(adapted, 'Slot index').y + 14);
+  assert.ok(print.y + print.h < layer(adapted, 'Gesture guidance').y);
+});

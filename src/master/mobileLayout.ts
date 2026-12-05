@@ -113,6 +113,12 @@ function scannerLayout(h: number): Layout {
 
 function venueLayout(scene: InteractiveMasterScene, h: number): Layout {
   if (scene.layers.some(l => l.name === 'Continuous Pittsburgh skyline and arch bridge')) return homeLayout(h);
+  if (scene.id === '315:45375') {
+    // This intermediate frame is one composed zoom between Home and the map.
+    // It must share their viewport throughout the transition.
+    const scale = Math.min(1, h / baseHeight);
+    return { height: h, place: () => ({ scale, dy: (h - baseHeight * scale) / 2 }) };
+  }
   const list = scene.scrolls?.[0];
   if (list?.name === 'Scrollable recommendations') return mapLayout(h, list);
   if (list) return listLayout(h, list);
