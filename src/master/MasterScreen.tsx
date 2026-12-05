@@ -190,7 +190,7 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
   const fire: Fire = useCallback((reaction, source) => {
     const actions = reactionActions(reaction);
     if (actions.length === 1 && actions[0].type === 'RESTART_EXPERIENCE') {
-      restart('step');
+      restart();
       return;
     }
     // Only the simulated attendee QR supplies Alex's questionnaire; event scans and

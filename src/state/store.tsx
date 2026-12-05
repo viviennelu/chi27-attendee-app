@@ -33,7 +33,7 @@ type Store = {
   startEdit: () => void;
   cancelEdit: () => void;
   saveEdit: () => boolean;
-  restart: (screen?: 'welcome' | 'step') => void;
+  restart: () => void;
   toast: (msg: string) => void;
 };
 
@@ -78,12 +78,13 @@ export function StoreProvider({ children, onReady }: { children: React.ReactNode
     })();
   }, [onReady]);
 
-  // Save (debounced).
+  // Save questionnaire edits in batches. Persist the welcome screen immediately
+  // so reloading straight after a restart keeps the attendee at the beginning.
   useEffect(() => {
     if (!p) return;
-    const t = setTimeout(() => {
-      AsyncStorage.setItem(KEY, JSON.stringify(p)).catch(() => {});
-    }, 150);
+    const save = () => { AsyncStorage.setItem(KEY, JSON.stringify(p)).catch(() => {}); };
+    if (p.screen === 'welcome') { save(); return; }
+    const t = setTimeout(save, 150);
     return () => clearTimeout(t);
   }, [p]);
 
@@ -150,9 +151,9 @@ export function StoreProvider({ children, onReady }: { children: React.ReactNode
       return true;
     };
 
-    const restart = (screen: 'welcome' | 'step' = 'welcome') => {
+    const restart = () => {
       setUiState(initialUi());
-      setP({ ...blankProfile(), screen });
+      setP(blankProfile());
     };
 
     return { p, ui, update, setUi, navigate, goStep, finishOnboarding, startEdit, cancelEdit, saveEdit, restart, toast };

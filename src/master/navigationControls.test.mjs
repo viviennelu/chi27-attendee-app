@@ -12,12 +12,14 @@ const defaults = read('variables.json');
 
 test('Back and Close keep one vector and the original action on compact and full-height screens', () => {
   for (const [id, action, accessible, asset] of [
-    ['328:15712', 'Back', 'Back to home', 'navigation-back-button'],
+    ['328:15712', 'Back', 'Back to home', 'navigation-dismiss-button'],
+    ['335:9526', 'Back', 'Back to gallery', 'navigation-dismiss-button'],
     ['328:16069', 'Close card', 'Close card details', 'navigation-dismiss-button'],
+    ['328:15714', 'Exit', 'Close pack and return home', 'navigation-back-button'],
     ['315:45619', '‹', 'Back to home', 'navigation-back-button'],
     ['328:20382', 'Save and close', 'Save and close pack', 'navigation-dismiss-button'],
   ]) {
-    for (const [height, scale] of [[600, 320 / 390], [844, 1]]) {
+    for (const [height, scale] of [[350, 1], [600, 320 / 390], [844, 1]]) {
       const before = adaptMobileScene(scenes[id], height);
       const after = withNavigationControls(before, scale);
       const original = before.hotspots.find(h => h.name === action);
@@ -25,7 +27,9 @@ test('Back and Close keep one vector and the original action on compact and full
       assert.equal(target.reactions, original.reactions);
       assert.equal(target.accessibilityLabel, accessible);
       assert.ok(target.w * scale >= 44 && target.h * scale >= 44);
-      assert.equal(after.layers.filter(l => l.asset === asset).length, 1);
+      const icons = after.layers.filter(l => l.asset === asset);
+      assert.equal(icons.length, 1);
+      assert.equal(icons[0].x + icons[0].w / 2 > after.width / 2, asset === 'navigation-dismiss-button');
       assert.ok(!after.layers.some(l => l.asset === 'gzsk6x21bglexi' || l.text === '‹' || l.text === '×' || l.text === 'Close'));
     }
   }

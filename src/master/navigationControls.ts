@@ -68,10 +68,11 @@ export function withNavigationControls<T extends InteractiveMasterScene>(scene: 
     const box = hit ?? label;
     const cy = box.y + box.h / 2;
     const summary = copy === 'Go to Gallery';
-    const wideHeader = box.w > 100 && cy < scene.height / 2;
-    const rightHeader = box.w > 64 && box.x > scene.width / 2 && cy < scene.height / 2;
+    const inHeader = cy < scene.height / 2;
+    const wideHeader = box.w > 100 && inHeader;
+    const rightHeader = box.w > 64 && box.x > scene.width / 2 && inHeader;
     const cx = wideHeader ? box.x + 16 : rightHeader ? box.x + box.w - 22 : box.x + box.w / 2;
-    const close = copy === '×' || copy === 'Close';
+    const close = inHeader ? cx > scene.width / 2 : copy === '×' || copy === 'Close';
 
     const icon: MasterLayer = { ...label, type: 'image', text: undefined, bindings: undefined,
       name: summary ? 'Gallery arrow' : close ? 'Dismiss icon' : 'Back arrow',
