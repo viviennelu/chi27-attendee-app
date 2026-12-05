@@ -1,4 +1,5 @@
 import type { InteractiveMasterScene, MasterHotspot } from './projectVariants';
+import type { MasterLayer } from './MasterScene';
 import type { FigmaAction, FigmaReaction, MasterVariables } from './runtime';
 
 type ActionBlock = NonNullable<FigmaAction['conditionalBlocks']>[number];
@@ -23,6 +24,29 @@ interface PackedMasterManifest {
 }
 
 type HydratedScene = InteractiveMasterScene & { reactions: readonly FigmaReaction[] };
+
+const pinArtwork = new Set(['a1qdoah7dzi4vf', 'a1q00wk41xbothk']);
+
+// Each exported pin is a bitmap followed by a separate numeral. Keep their
+// shared frame as the vector's viewport, so no stationary mask clips a moving pin.
+function mapLocationPins(layers: readonly MasterLayer[]): readonly MasterLayer[] {
+  if (!layers.some(l => l.asset && pinArtwork.has(l.asset))) return layers;
+  const result: MasterLayer[] = [];
+  for (let i = 0; i < layers.length; i++) {
+    const shape = layers[i], label = layers[i + 1];
+    const parent = shape.motionKey?.replace(/\/Vector$/, '');
+    if (shape.asset && pinArtwork.has(shape.asset) && shape.clip && label?.type === 'text' &&
+        label.text && label.color && label.motionKey === parent + '/' + label.text) {
+      const { x, y, w, h } = shape.clip;
+      const name = parent + '/' + label.text;
+      result.push({ id: shape.id, type: 'map-pin', name, motionKey: name, text: label.text, color: label.color, x, y, w, h });
+      i++;
+    } else {
+      result.push(shape);
+    }
+  }
+  return result;
+}
 
 const drawerLinks = [
   { layerId: '315:45598', name: 'My Cards', destinationId: '328:15712' },
@@ -305,10 +329,11 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
 
   const scenes: Record<string, HydratedScene> = { [settingsScene.id]: settingsScene };
   for (const [id, scene] of Object.entries({ ...manifest.scenes, [tuesdayEventId]: tuesdayEventScene(manifest.scenes) })) {
-    const [background, ...content] = scene.layers;
+    const venueLayers = mapLocationPins(scene.layers);
+    const [background, ...content] = venueLayers;
     let layers = background?.type === 'rect' && content.some(layer => layer.text === 'EVENT DETAILS')
       ? [{ ...background, squareBottomCorners: true }, ...content]
-      : scene.layers;
+      : venueLayers;
     if (scene.scrolls?.some(scroll => scroll.name === 'Scrollable recommendations')) {
       layers = layers.map(layer => {
         if (layer.text?.trim() !== 'Pittsburgh Ballroom  ›' || !layer.clip) return layer;
@@ -329,6 +354,11 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
         id: layer.id + '/gold-fill', name: 'Gold below the bridge', type: 'rect' as const,
         x: 0, y: 632, w: scene.width, h: scene.height - 632, fill: '#F5AE25',
       }, layer] : [layer]);
+    }
+    // Legacy entrance frames also contain the selected weekday behind the robot.
+    if (layers.some(layer => layer.asset === 'a1qznprg1t4dwms')) {
+      layers = layers.map(layer => layer.asset === 'a1qznprg1t4dwms'
+        ? { ...layer, type: 'day-highlight', asset: undefined, fill: '#2D4897' } : layer);
     }
     if (eastMapScenes.has(id)) {
       layers = layers.map(layer => {
@@ -375,16 +405,6 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
               ...(reaction.actions ?? (reaction.action ? [reaction.action] : [])),
               { type: 'NODE', navigation: 'SCROLL_TO', destinationId: 'attended-heading' },
             ],
-          })),
-        };
-      }
-      if (id === '315:57467' && hotspot.id === '315:57667') {
-        return {
-          ...hotspot, name: 'Human–AI Interaction',
-          reactions: hotspot.reactions.map(reaction => ({
-            ...reaction,
-            actions: (reaction.actions ?? (reaction.action ? [reaction.action] : [])).map(action =>
-              action.destinationId === '315:55478' ? { ...action, destinationId: tuesdayEventId } : action),
           })),
         };
       }
