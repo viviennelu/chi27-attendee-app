@@ -10,6 +10,32 @@ const at = (id, height) => adaptMobileScene(scenes[id], height);
 const named = (nodes, name) => nodes.find(n => n.name === name);
 const close = (a, b) => assert.ok(Math.abs(a - b) < .01, `${a} differs from ${b}`);
 
+test('Friends fits the viewport and keeps Add more friends visible and tappable', () => {
+  for (const height of [300, 566, 720, 844, 960]) {
+    const friends = at('315:57457', height);
+    const button = named(friends.layers, 'Add more friends');
+    const target = named(friends.hotspots, 'Add more friends');
+    const friend = named(friends.hotspots, 'Alex — open personal card');
+    assert.equal(friends.height, height);
+    assert.ok(friend.y + friend.h < button.y);
+    assert.ok(button.y + button.h < height);
+    assert.deepEqual([button.x, button.y, button.w, button.h], [target.x, target.y, target.w, target.h]);
+  }
+});
+
+test('the friend confirmation fits the entire card and Done button in the viewport', () => {
+  for (const height of [420, 566, 720, 844, 960]) {
+    const confirmation = at('315:57437', height);
+    const context = named(confirmation.layers, 'Meeting context');
+    const target = named(confirmation.hotspots, 'Done');
+    const button = confirmation.layers.find(layer => layer.name === 'Done' && layer.type === 'rect');
+    assert.equal(confirmation.height, height);
+    assert.ok(confirmation.layers.every(layer => layer.y >= 0 && layer.y + layer.h <= height));
+    assert.ok(context.y + context.h < target.y);
+    assert.deepEqual([button.x, button.y, button.w, button.h], [target.x, target.y, target.w, target.h]);
+  }
+});
+
 test('original dimensions are unchanged and Home keeps its reading and navigation controls at phone width', () => {
   for (const height of [598, 693, 812, 944]) {
     const source = scenes['315:44860'];

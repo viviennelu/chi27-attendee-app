@@ -162,6 +162,12 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
     let layers = background?.type === 'rect' && content.some(layer => layer.text === 'EVENT DETAILS')
       ? [{ ...background, squareBottomCorners: true }, ...content]
       : scene.layers;
+    if (/^Home —/.test(scene.name)) {
+      layers = layers.flatMap(layer => layer.name === 'CHI wave footer' ? [{
+        id: layer.id + '/gold-fill', name: 'Gold below the bridge', type: 'rect' as const,
+        x: 0, y: 632, w: scene.width, h: scene.height - 632, fill: '#F5AE25',
+      }, layer] : [layer]);
+    }
     if (eastMapScenes.has(id)) {
       layers = layers.map(layer => {
         if (layer.asset === 'ai2lwwiyuxhzg') {

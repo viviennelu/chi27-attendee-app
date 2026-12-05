@@ -57,6 +57,7 @@ function homeLayout(h: number): Layout {
   return { height, place(node) {
     const path = node.motionKey ?? node.name;
     if (path.startsWith('Continuous Pittsburgh skyline')) return { dy: skylineDy };
+    if (path === 'Gold below the bridge') return { dy: skylineDy, height: height - node.y - skylineDy };
     if (path.startsWith('CHI wave footer')) return { dy: waveTop - 590, height: height - waveTop };
     if (/Journey avatar|Journey platform|Visible map gesture arrow/.test(path)) return hero;
     if (path === 'Blue bottom edge') return { dy: delta };
@@ -113,6 +114,16 @@ function scannerLayout(h: number): Layout {
 
 function venueLayout(scene: InteractiveMasterScene, h: number): Layout {
   if (scene.layers.some(l => l.name === 'Continuous Pittsburgh skyline and arch bridge')) return homeLayout(h);
+  if (scene.id === '315:57457') {
+    const scale = Math.min(1, h / 380);
+    return { height: h, place: node => /add more friends/i.test(node.name)
+      ? { scale, dy: h - baseHeight * scale }
+      : { scale } };
+  }
+  if (scene.id === '315:57437') {
+    const scale = Math.min(1, h / baseHeight);
+    return { height: h, place: () => ({ scale, dy: (h - baseHeight * scale) / 2 }) };
+  }
   if (scene.id === '315:45375') {
     // This intermediate frame is one composed zoom between Home and the map.
     // It must share their viewport throughout the transition.
