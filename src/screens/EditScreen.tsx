@@ -52,12 +52,16 @@ export default function EditScreen() {
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => { cancelEdit(); return true; });
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.repeat) { event.preventDefault(); cancelEdit(); }
+      if (event.key === 'Escape' && !event.repeat && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        cancelEdit();
+      }
     };
-    if (Platform.OS === 'web') window.addEventListener('keydown', escape);
+    // React Native Web text inputs stop key events during the bubbling phase.
+    if (Platform.OS === 'web') window.addEventListener('keydown', escape, true);
     return () => {
       back.remove();
-      if (Platform.OS === 'web') window.removeEventListener('keydown', escape);
+      if (Platform.OS === 'web') window.removeEventListener('keydown', escape, true);
     };
   }, [cancelEdit]);
 
