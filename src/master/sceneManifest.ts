@@ -164,9 +164,6 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
       : scene.layers;
     if (eastMapScenes.has(id)) {
       layers = layers.map(layer => {
-        if (layer.asset === 'ai2lwwiyuxhzg') {
-          return { ...layer, x: layer.x + 16, w: layer.w - 16 };
-        }
         const width = layer.type === 'text' && layer.text ? eastMapLabelWidths[layer.text] : undefined;
         const x = layer.text === 'Spirit of Pittsburgh Ballroom' ? layer.x + 15 : layer.x;
         return width ? { ...layer, x, w: width, h: Math.max(layer.h, 21) } : layer;
@@ -175,10 +172,6 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
     if (scene.layers.some(layer => layer.asset === 'auz91fd1r83nqd')) {
       layers = layers.map(layer => {
         switch (layer.asset) {
-          case 'akyhfv51qhlga1':
-            return { ...layer, x: layer.x - 19, y: layer.y - 17, w: layer.w + 28, h: layer.h + 17 };
-          case 'afioi3cck50p4':
-            return { ...layer, x: layer.x - 19, y: layer.y - 17, w: layer.w + 19, h: layer.h + 17 };
           case 'asz2yp414dh69m':
             return { ...layer, asset: 'ag1thdrsa64n3' };
           default:

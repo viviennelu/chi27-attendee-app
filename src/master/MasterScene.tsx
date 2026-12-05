@@ -9,7 +9,9 @@ import { MasterMotionLayer, stableLayerKeys, useMasterMotionRole, useMasterPaint
 import { MasterAvatar } from '../art/MasterAvatar';
 import { isMasterAvatarLayer } from './masterMotionPlan';
 import MyChiCard, { MY_CHI_CARD_SCENE, myChiCardLayers } from './MyChiCard';
-import { DecorativeMotion } from './DecorativeMotion';
+import { DecorativeMotion, FloatingWaypoint } from './DecorativeMotion';
+import { waypointDirection } from './decorativeTimers';
+import { scrollIdentity } from './scrollIdentity';
 import type { MasterVariables } from './runtime';
 
 export type MasterValues = MasterVariables;
@@ -276,7 +278,8 @@ const Leaf = memo(function Leaf({ layer, track, context }: {
       if (asset === undefined) return null;
       content = typeof asset === 'object' && 'xml' in asset
         ? <SvgXml xml={asset.xml} width={width} height={layer.h} preserveAspectRatio="none" />
-        : <Image accessible={false} fadeDuration={0} source={asset} resizeMode="stretch"
+        // RN Web otherwise removes even cached artwork while its load effect runs on remount.
+        : <Image accessible={false} fadeDuration={0} source={asset} defaultSource={Platform.OS === 'web' ? asset : undefined} resizeMode="stretch"
             style={{ width, height: layer.h }} />;
       break;
     }
@@ -333,11 +336,12 @@ function CroppedLayers({ run, context, sceneW, sceneH, paint }: {
   const clip = run.clip;
   if (!clip) return <>{nodes}</>;
   if (clip.w <= 0 || clip.h <= 0) return null;
-  return (
-    <View pointerEvents="none" style={[s.crop, bounds(clip), { borderRadius: clip.radius ?? 0 }]}>
-      <View style={[s.origin, { left: -clip.x, top: -clip.y, width: sceneW, height: sceneH }]}>{nodes}</View>
-    </View>
-  );
+  const style = [s.crop, bounds(clip), { borderRadius: clip.radius ?? 0 }];
+  const body = <View style={[s.origin, { left: -clip.x, top: -clip.y, width: sceneW, height: sceneH }]}>{nodes}</View>;
+  const direction = waypointDirection(run.layers);
+  return direction
+    ? <FloatingWaypoint direction={direction} width={clip.w} style={style}>{body}</FloatingWaypoint>
+    : <View pointerEvents="none" style={style}>{body}</View>;
 }
 
 type ViewportProps = Pick<MasterSceneProps, 'scrollRequest' | 'scrollOffsets' | 'renderScrollOverlay'> & {
@@ -357,7 +361,7 @@ function Viewport({ run, scene, context, paint, renderScrollOverlay, scrollReque
   const fullH = Math.max(scene.height, scroll.y + height);
   const groups = useMemo(() => groupLayers(run.layers, EMPTY), [run.layers]);
   const role = useMasterMotionRole();
-  const cacheKey = scene.id + '/' + scroll.id;
+  const cacheKey = scrollIdentity(scene, scroll);
   const initial = useRef(scrollOffsets?.get(cacheKey));
   const requestId = scrollRequest?.scrollId;
   const requestToken = scrollRequest?.token;
@@ -423,7 +427,7 @@ function SceneBody({ scene, context, motionPlan, renderScrollOverlay, scrollRequ
     <View pointerEvents="box-none" style={[s.scene, { width: scene.width, height: scene.height }, style,
       { backgroundColor: scene.background }]}>
       {groups.map((group, i) => group.kind === 'scroll'
-        ? <Viewport key={group.scroll.id} run={group} scene={scene} context={context} paint={paint}
+        ? <Viewport key={scrollIdentity(scene, group.scroll)} run={group} scene={scene} context={context} paint={paint}
             renderScrollOverlay={renderScrollOverlay} scrollRequest={scrollRequest} scrollOffsets={scrollOffsets} />
         : <CroppedLayers key={'clip:' + i} run={group} context={context} paint={paint}
             sceneW={scene.width} sceneH={scene.height} />)}

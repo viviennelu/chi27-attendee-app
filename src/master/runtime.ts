@@ -58,6 +58,8 @@ export interface MasterState extends Route {
 }
 
 export interface ActionContext {
+  /** Transient frames animate between visits without adding a Back destination. */
+  rememberCurrentRoute?: boolean;
   sourceNodeId?: string;
   instanceId?: string;
   /** The exporter identifies the owner separately for each destination in nested variants. */
@@ -81,6 +83,15 @@ export function activeMasterFrame(state: Route): string {
 
 export function reactionActions(reaction: FigmaReaction): readonly FigmaAction[] {
   return reaction.actions ?? (reaction.action ? [reaction.action] : []);
+}
+
+/** A walking map frame advances on its own. A floor with only a floating marker stays visitable. */
+export function isAutomaticMapStep(frame: {
+  scrolls?: readonly { name: string }[]; reactions?: readonly FigmaReaction[];
+}): boolean {
+  return frame.scrolls?.some(scroll => scroll.name === 'Scrollable recommendations') === true
+    && frame.reactions?.some(r => r.trigger?.type === 'AFTER_TIMEOUT'
+      && reactionActions(r).some(a => a.type === 'NODE' && a.navigation === 'NAVIGATE')) === true;
 }
 
 /** Unresolved aliases and invalid arithmetic must not overwrite an existing wallet or flag. */
@@ -146,7 +157,8 @@ function navigate(state: MasterState, action: FigmaAction, context: ActionContex
         : { ...next, frameId: frame };
     case 'NAVIGATE': {
       const previous: Route = { frameId: state.frameId, overlays: state.overlays };
-      const history = frame === state.frameId && !state.overlays.length ? state.history : [...state.history, previous];
+      const sameRoute = frame === state.frameId && !state.overlays.length;
+      const history = sameRoute || context.rememberCurrentRoute === false ? state.history : [...state.history, previous];
       return { ...next, frameId: frame, overlays: [], history };
     }
     default: return state;

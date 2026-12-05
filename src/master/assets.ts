@@ -121,6 +121,7 @@ export const masterAssets: Record<string, number | { xml: string }> = {
   "aey4m8jywvrqf": require('../../assets/master/aey4m8jywvrqf.png'),
   "afcg4bhg58fkl": require('../../assets/master/afcg4bhg58fkl.png'),
   "afioi3cck50p4": require('../../assets/master/afioi3cck50p4.png'),
+  "stairs-highlight-left": require('../../assets/master/stairs-highlight-left.png'),
   "ag1thdrsa64n3": require('../../assets/master/ag1thdrsa64n3.png'),
   "ag4persv7ss0g": require('../../assets/master/ag4persv7ss0g.png'),
   "agcdyae15t619a": require('../../assets/master/agcdyae15t619a.png'),

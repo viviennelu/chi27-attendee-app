@@ -58,7 +58,7 @@ const normalizedPath = (l: MotionLayer) => pathName(l)
   .replace(/turntable|drawing card/gi, 'print stage');
 export const isDrawing = (l: MotionLayer) => /turntable|drawing card/i.test(pathName(l) + '/' + l.name);
 export const opaqueBackdrop = (l: MotionLayer) => (l.opacity ?? 1) >= .999 &&
-  /^(stage|conference surface|background)$/i.test(l.name) && l.w >= 300 && l.h >= 500;
+  (l.motionKey === '$stage' || /^(stage|conference surface|background)$/i.test(l.name)) && l.w >= 300 && l.h >= 500;
 
 function contentIdentity(layer: MotionLayer) {
   if (isMasterAvatarLayer(layer)) return 'attendee-avatar/' + layer.name;

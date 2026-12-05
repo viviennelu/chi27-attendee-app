@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { planSmartPaint, stableLayerKeys } from './masterMotionPlan.ts';
+import { opaqueBackdrop, planSmartPaint, stableLayerKeys } from './masterMotionPlan.ts';
 import { projectMasterScene } from './projectVariants.ts';
 import { hydrateMasterScenes } from './sceneManifest.ts';
 
@@ -10,6 +10,18 @@ const scenes = hydrateMasterScenes(require('./generated/scenes.json'));
 const transition = { type: 'SMART_ANIMATE', duration: .2 };
 const plan = (a, b) => planSmartPaint(a.layers, b.layers, null, transition, false);
 const retained = layout => layout.layers.filter(l => l.id.startsWith('$old/'));
+
+test('switching quest floors fades the old map over a fully painted destination', () => {
+  const first = scenes['315:46514'], second = scenes['315:46727'];
+  for (const [from, to] of [[first, second], [second, first]]) {
+    const next = to.layers.find(l => l.motionKey === '$stage');
+    const layout = plan(from, to), track = layout.tracks.get(next.id);
+    assert.equal(track.pair.sameArt, false);
+    assert.ok(opaqueBackdrop(next));
+    const old = '$old/' + track.pair.from.id;
+    assert.ok(layout.layers.findIndex(l => l.id === old) > layout.layers.indexOf(next));
+  }
+});
 
 test('the typing greeting keeps one avatar and one line of text for all authored increments', () => {
   const ids = ['315:58115','315:58123','315:58131','315:58139','315:58147','315:58155','315:58163','315:58171','315:58179'];

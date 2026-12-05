@@ -6,7 +6,7 @@ import { projectMasterScene } from './projectVariants.ts';
 import { hydrateMasterScenes } from './sceneManifest.ts';
 import {
   activeMasterFrame, applyMasterActions, backMasterState, createMasterState,
-  evaluateValue, matchesTrigger, scheduleMasterTimers, transitionDurationMs,
+  evaluateValue, isAutomaticMapStep, matchesTrigger, reactionActions, scheduleMasterTimers, transitionDurationMs,
 } from './runtime.ts';
 
 const value = (type, v) => ({ type, resolvedType: type, value: v });
@@ -17,6 +17,33 @@ const expression = (resolvedType, expressionFunction, ...expressionArguments) =>
 const node = (navigation, destinationId) => ({ type: 'NODE', navigation, destinationId });
 const set = (variableId, variableValue) => ({ type: 'SET_VARIABLE', variableId, variableValue });
 const readMasterData = file => JSON.parse(readFileSync(new URL('./generated/' + file, import.meta.url), 'utf8'));
+
+test('Back after either stair walk returns to the previous floor and never replays an animation frame', () => {
+  const scenes = hydrateMasterScenes(readMasterData('scenes.json'));
+  for (const [from, to] of [['315:46514', '315:46727'], ['315:46727', '315:46514']]) {
+    const departure = scenes[from].hotspots.flatMap(h => h.reactions).find(r => r.trigger?.type === 'ON_CLICK'
+      && reactionActions(r).some(a => a.navigation === 'NAVIGATE' && scenes[a.destinationId]
+        && isAutomaticMapStep(scenes[a.destinationId])));
+    assert.ok(departure);
+    const travel = (state, r) => applyMasterActions(state, reactionActions(r),
+      { rememberCurrentRoute: !isAutomaticMapStep(scenes[state.frameId]) });
+    let state = travel(createMasterState(from), departure);
+    const visited = new Set();
+    while (isAutomaticMapStep(scenes[state.frameId])) {
+      assert.ok(!visited.has(state.frameId));
+      visited.add(state.frameId);
+      const tick = scenes[state.frameId].reactions.find(r => r.trigger?.type === 'AFTER_TIMEOUT');
+      const backedOut = backMasterState(state);
+      assert.equal(backedOut.frameId, from);
+      assert.equal(applyMasterActions(backedOut, reactionActions(tick),
+        { expectedNavigationVersion: state.navigationVersion }), backedOut);
+      state = travel(state, tick);
+    }
+    assert.equal(state.frameId, to);
+    assert.deepEqual(state.history.map(route => route.frameId), [from]);
+    assert.equal(backMasterState(state).frameId, from);
+  }
+});
 
 test('the exported attendee journey credits check-in once, opens two prepaid packs and collects their copies', () => {
   const scenes = hydrateMasterScenes(readMasterData('scenes.json'));

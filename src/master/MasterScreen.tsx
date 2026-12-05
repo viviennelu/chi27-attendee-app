@@ -18,7 +18,7 @@ import { hydrateMasterScenes, populateSchedule, scheduleDisplayValues } from './
 import { restoreMasterVariables } from './demoWallet';
 import { isDecorativeTimer, MasterReducedMotion } from './DecorativeMotion';
 import {
-  activeMasterFrame, applyMasterActions, backMasterState, createMasterState, matchesTrigger, reactionActions,
+  activeMasterFrame, applyMasterActions, backMasterState, createMasterState, isAutomaticMapStep, matchesTrigger, reactionActions,
   timerDelayMs, transitionDurationMs, type FigmaReaction, type MasterInput, type MasterState, type MasterVariables,
 } from './runtime';
 
@@ -142,13 +142,14 @@ function MasterPlayer({ state, setState }: {
   useEffect(() => { warmUpcomingPackArt(scene.id, scenes); }, [scene.id]);
   const taps = useMemo(() => scene.hotspots.filter(h => visible(h, state.variables)), [scene, state.variables]);
   const version = state.navigationVersion;
+  const rememberCurrentRoute = !isAutomaticMapStep(raw);
   const fire: Fire = useCallback((reaction, source) => {
     setState(prev => prev && applyMasterActions(prev, reactionActions(reaction), {
-      expectedNavigationVersion: version, sourceNodeId: source?.id,
+      expectedNavigationVersion: version, sourceNodeId: source?.id, rememberCurrentRoute,
       instanceId: source?.instancePath?.[source.instancePath.length - 1],
       changeTargets: source?.changeTargets, resolveFrame: id => scenes[id]?.id,
     }));
-  }, [version, setState]);
+  }, [version, setState, rememberCurrentRoute]);
   const input = useCallback((value: MasterInput) => {
     const page = scene.reactions.find(r => handles(r, value));
     if (page) { fire(page); return true; }
@@ -185,7 +186,8 @@ function MasterPlayer({ state, setState }: {
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponderCapture: ({ nativeEvent }) => {
       root.current?.measureInWindow((x, y) => { origin.current = { x, y }; });
-      dragStart.current = { x: nativeEvent.pageX, y: nativeEvent.pageY };
+      const touch = nativeEvent.touches?.[0] ?? nativeEvent;
+      dragStart.current = { x: touch.pageX, y: touch.pageY };
       return false;
     },
     onMoveShouldSetPanResponderCapture: ({ nativeEvent }) => {

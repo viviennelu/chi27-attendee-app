@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { adaptMobileScene } from './mobileLayout.ts';
 import { hydrateMasterScenes } from './sceneManifest.ts';
@@ -67,6 +68,31 @@ test('Gallery uses available height for the binder and preserves the final row a
     assert.equal(last.y, named(source.hotspots, last.name).y);
     assert.ok(last.y + last.h <= binder.y + binder.contentH);
     assert.equal(last.scrollId, binder.id);
+  }
+});
+
+test('room and stair artwork includes its optical padding on every floor and walking frame', () => {
+  const stairName = 'Stairs and elevator enclosure';
+  const west = named(scenes['315:46514'].layers, stairName);
+  const east = named(scenes['315:46727'].layers, stairName);
+  // The scene edge clips opposite sides of the stair glow on these two floors.
+  assert.notEqual(west.asset, east.asset);
+  const observed = new Map();
+  for (const scene of Object.values(scenes)) {
+    const blocks = scene.layers.filter(l => l.type === 'image' && (
+      l.name === stairName || /^Map fixed \/ \d+ \/ Rectangle$/.test(l.name) ||
+      (scene.name.startsWith('Venue overview') && /^(Exhibit Hall|Room [A-G])$/.test(l.name))
+    ));
+    for (const layer of blocks) {
+      if (!observed.has(layer.asset)) {
+        const png = readFileSync(new URL(`../../assets/master/${layer.asset}.png`, import.meta.url));
+        observed.set(layer.asset, [png.readUInt32BE(16), png.readUInt32BE(20)]);
+      }
+      assert.deepEqual(observed.get(layer.asset), [Math.ceil(layer.w), Math.ceil(layer.h)], scene.name);
+      if (layer.w === west.w && layer.h === west.h) {
+        assert.equal(layer.asset, layer.x === 0 ? east.asset : west.asset, scene.name);
+      }
+    }
   }
 });
 
