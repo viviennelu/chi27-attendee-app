@@ -7,6 +7,7 @@ import Svg, { Ellipse, SvgXml } from 'react-native-svg';
 import { masterAssets } from './assets';
 import { MasterMotionLayer, stableLayerKeys, useMasterMotionRole, useMasterPaint, type LayerTrack } from './MasterTransition';
 import { MasterAvatar } from '../art/MasterAvatar';
+import { MapLocationPin } from './MapLocationPin';
 import { ConnectionAvatar, isConnectionAvatar } from './ConnectionAvatars';
 import { friendTileAsset } from './friendScenes';
 import { FriendCardDetail, FriendCardTile } from './FriendCards';
@@ -24,7 +25,7 @@ export interface MasterClip extends MasterBounds { radius?: number }
 export interface MasterLayer extends MasterBounds {
   id: string;
   name: string;
-  type: 'text' | 'image' | 'rect' | 'ellipse' | 'ref';
+  type: 'text' | 'image' | 'map-pin' | 'rect' | 'ellipse' | 'ref';
   motionKey?: string;
   path?: string;
   contentKey?: string;
@@ -259,6 +260,11 @@ const Leaf = memo(function Leaf({ layer, track, context }: {
   };
   let content: ReactNode;
   switch (layer.type) {
+    case 'map-pin': {
+      if (!layer.text || !layer.color) return null;
+      content = <MapLocationPin number={layer.text} color={layer.color} width={width} height={layer.h} />;
+      break;
+    }
     case 'text': {
       const value = boundValue(values, layer.bindings?.text);
       const display = value === undefined || typeof value === 'object' ? layer.text ?? '' : String(value);
