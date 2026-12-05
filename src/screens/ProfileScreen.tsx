@@ -1,37 +1,26 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import { Animated, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '../art/Icon';
 import AttendeeCard from '../components/AttendeeCard';
 import Screen from '../components/Screen';
 import { Button, LinkButton } from '../components/ui';
-import { type Rect, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { C, F, R } from '../theme';
 
-const measure = (v: ViewInstance | null) =>
-  new Promise<Rect | null>((res) => {
-    if (!v) return res(null);
-    v.measureInWindow((x, y, w, h) => res({ x, y, w, h }));
-  });
-
 export default function ProfileScreen() {
-  const { p, ui, update, setUi, navigate, startEdit } = useStore();
+  const { p, ui, setUi, navigate, startEdit } = useStore();
   const insets = useSafeAreaInsets();
   const reveal = ui.from === 'reveal';
-  const robotRef = useRef<ViewInstance>(null);
-  const cardRef = useRef<ViewInstance>(null);
   const pop = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.timing(pop, { toValue: 1, duration: 600, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [pop]);
 
-  // "Enter CHI": remember where the card and its robot are, so the handoff can fly the robot out of the card.
-  const enter = async () => {
-    const [flip, cardRect] = await Promise.all([measure(robotRef.current), measure(cardRef.current)]);
-    setUi({ flip, cardRect });
-    if (!p.pts) update({ pts: 50 });
-    navigate('handoff', 'none');
+  const enter = () => {
+    setUi({ enterAnim: true });
+    navigate('home', 'none');
   };
 
   return (
@@ -58,7 +47,6 @@ export default function ProfileScreen() {
       </View>
       <ScrollView contentContainerStyle={s.body}>
         <Animated.View
-          ref={cardRef}
           collapsable={false}
           style={{
             paddingTop: 10,
@@ -70,7 +58,7 @@ export default function ProfileScreen() {
             ],
           }}
         >
-          <AttendeeCard p={p} ref={robotRef} />
+          <AttendeeCard p={p} />
         </Animated.View>
         <View style={s.ladder}>
           <Text style={s.ladderTitle}>Every card starts at First Edition.</Text>

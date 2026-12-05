@@ -14,8 +14,8 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from './src/components/Toast';
 import EditScreen from './src/screens/EditScreen';
-import HandoffScreen from './src/screens/HandoffScreen';
-import HomeScreen from './src/screens/HomeScreen';
+import MasterScreen from './src/master/MasterScreen';
+import { masterFonts } from './src/master/fonts';
 import ProfileScreen from './src/screens/ProfileScreen';
 import StepScreen from './src/screens/StepScreen';
 import WelcomeScreen from './src/screens/WelcomeScreen';
@@ -31,8 +31,7 @@ function Root() {
     case 'step': screen = <StepScreen />; break;
     case 'profile': screen = <ProfileScreen />; break;
     case 'edit': screen = <EditScreen />; break;
-    case 'handoff': screen = <HandoffScreen />; break;
-    default: screen = <HomeScreen />;
+    default: screen = <MasterScreen />;
   }
   return (
     <View style={s.app}>
@@ -48,6 +47,7 @@ export default function App() {
   const [fontsLoaded] = useFonts({
     Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold,
     Rubik_400Regular, Rubik_500Medium, Rubik_700Bold,
+    ...masterFonts,
   });
   if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   return (

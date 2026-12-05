@@ -1,0 +1,235 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BackHandler, PanResponder, Platform, Pressable, StyleSheet, View,
+  type LayoutChangeEvent, type ViewInstance,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReducedMotion } from '../components/Screen';
+import { useStore } from '../state/store';
+import { MasterScene, type MasterBounds, type MasterSceneData, type MasterScroll, type MasterScrollPosition, type MasterScrollRequest } from './MasterScene';
+import { MasterTransition } from './MasterTransition';
+import { projectMasterScene } from './projectVariants';
+import { hydrateMasterScenes } from './sceneManifest';
+import {
+  activeMasterFrame, applyMasterActions, backMasterState, createMasterState, matchesTrigger, reactionActions,
+  timerDelayMs, transitionDurationMs, type FigmaReaction, type MasterInput, type MasterState, type MasterVariables,
+} from './runtime';
+
+type Hotspot = MasterBounds & {
+  id: string; name: string; reactions: readonly FigmaReaction[]; scrollId?: string; motionKey?: string;
+  clip?: MasterBounds; instancePath?: readonly string[]; changeTargets?: Readonly<Record<string, string>>;
+  visible?: boolean; bindings?: { visible?: string }; visibilityBindings?: readonly string[];
+};
+type Scene = MasterSceneData & { hotspots: readonly Hotspot[]; reactions: readonly FigmaReaction[] };
+const scenes: Record<string, Scene> = hydrateMasterScenes(require('./generated/scenes.json'));
+const defaults = require('./generated/variables.json') as MasterVariables;
+const WELCOME = '315:58115';
+const HOME = '315:44860';
+const noop = () => {};
+
+type Fire = (reaction: FigmaReaction, source?: Hotspot) => void;
+const handles = (reaction: FigmaReaction, input: MasterInput) =>
+  reactionActions(reaction).length > 0 && matchesTrigger(reaction.trigger, input);
+function ReactionTimer({ delay, fire }: { delay: number; fire: () => void }) {
+  const latest = useRef(fire);
+  latest.current = fire;
+  useEffect(() => {
+    const timeout = setTimeout(() => latest.current(), delay);
+    return () => clearTimeout(timeout);
+    // Navigation or changing the component's target mounts a new timer.
+    // Motion elsewhere in the same scene must not restart this one.
+  }, []);
+  return null;
+}
+
+function visible(hotspot: Hotspot, values: MasterVariables) {
+  const bound = hotspot.bindings?.visible;
+  return (bound ? values[bound] !== false : hotspot.visible !== false)
+    && (hotspot.visibilityBindings ?? []).every(id => values[id] !== false);
+}
+
+function hit(box: MasterBounds, x: number, y: number) {
+  return x >= box.x && y >= box.y && x < box.x + box.w && y < box.y + box.h;
+}
+
+function tapBounds(h: Hotspot): MasterBounds {
+  if (!h.clip) return h;
+  const x = Math.max(h.x, h.clip.x), y = Math.max(h.y, h.clip.y);
+  return { x, y, w: Math.max(0, Math.min(h.x + h.w, h.clip.x + h.clip.w) - x),
+    h: Math.max(0, Math.min(h.y + h.h, h.clip.y + h.clip.h) - y) };
+}
+
+export default function MasterScreen() {
+  const { p, ui, setUi } = useStore();
+  const enterAtWelcome = useRef(ui.enterAnim);
+  const storageKey = 'chi27-master-v1/' + p.no;
+  const [state, setState] = useState<MasterState | null>(null);
+  useEffect(() => {
+    let mounted = true;
+    async function restore() {
+      let variables = defaults;
+      try {
+        const raw = await AsyncStorage.getItem(storageKey);
+        if (raw) variables = { ...defaults, ...JSON.parse(raw) };
+      } catch { /* Invalid local data starts a new conference wallet. */ }
+      if (mounted) setState(createMasterState(enterAtWelcome.current ? WELCOME : HOME, variables));
+    }
+    void restore();
+    setUi({ enterAnim: false });
+    return () => { mounted = false; };
+  }, [storageKey, setUi]);
+  const writes = useRef(Promise.resolve());
+  useEffect(() => {
+    if (!state) return;
+    const encoded = JSON.stringify(state.variables);
+    writes.current = writes.current.then(() => AsyncStorage.setItem(storageKey, encoded)).catch(noop);
+  }, [state?.variables, storageKey]);
+  if (!state) return <View style={s.stage} />;
+  return <MasterPlayer state={state} setState={setState} />;
+}
+
+function MasterPlayer({ state, setState }: {
+  state: MasterState; setState: React.Dispatch<React.SetStateAction<MasterState | null>>;
+}) {
+  const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
+  const root = useRef<ViewInstance>(null);
+  const scrollOffsets = useRef(new Map<string, MasterScrollPosition>()).current;
+  const origin = useRef({ x: 0, y: 0 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width: w, height: h } = e.nativeEvent.layout;
+    setSize(prev => prev.w === w && prev.h === h ? prev : { w, h });
+    root.current?.measureInWindow((x, y) => { origin.current = { x, y }; });
+  }, []);
+  const raw = scenes[activeMasterFrame(state)];
+  const scene = useMemo(() => projectMasterScene(raw, state.variants, scenes) as Scene, [raw, state.variants]);
+  const taps = useMemo(() => scene.hotspots.filter(h => visible(h, state.variables)), [scene, state.variables]);
+  const scale = Math.min(size.w / scene.width, size.h / scene.height);
+  const version = state.navigationVersion;
+  const fire: Fire = useCallback((reaction, source) => {
+    setState(prev => prev && applyMasterActions(prev, reactionActions(reaction), {
+      expectedNavigationVersion: version, sourceNodeId: source?.id,
+      instanceId: source?.instancePath?.[source.instancePath.length - 1],
+      changeTargets: source?.changeTargets, resolveFrame: id => scenes[id]?.id,
+    }));
+  }, [version, setState]);
+  const input = useCallback((value: MasterInput) => {
+    const page = scene.reactions.find(r => handles(r, value));
+    if (page) { fire(page); return true; }
+    for (let i = taps.length - 1; i >= 0; i--) {
+      const reaction = taps[i].reactions.find(r => handles(r, value));
+      if (reaction) { fire(reaction, taps[i]); return true; }
+    }
+    return false;
+  }, [scene, taps, fire]);
+  useEffect(() => {
+    const goBack = () => {
+      if (input({ type: 'key', keyCode: 27 })) return true;
+      if (!state.history.length && !state.overlays.length) return false;
+      setState(prev => prev && backMasterState(prev));
+      return true;
+    };
+    const handler = BackHandler.addEventListener('hardwareBackPress', goBack);
+    const keydown = (e: KeyboardEvent) => {
+      if (e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
+      const used = e.key === 'Escape' ? goBack() : input({ type: 'key', keyCode: e.keyCode });
+      if (used) e.preventDefault();
+    };
+    if (Platform.OS === 'web') window.addEventListener('keydown', keydown);
+    return () => {
+      handler.remove();
+      if (Platform.OS === 'web') window.removeEventListener('keydown', keydown);
+    };
+  }, [input, setState, state.history, state.overlays]);
+
+  const drag = useRef<{ reaction: FigmaReaction; source?: Hotspot } | null>(null);
+  const pan = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_e, g) => {
+      if (!scale || Math.hypot(g.dx, g.dy) < 13) return false;
+      const x = (g.x0 - origin.current.x - (size.w - scene.width * scale) / 2) / scale;
+      const y = (g.y0 - origin.current.y - (size.h - scene.height * scale) / 2) / scale;
+      for (let i = taps.length - 1; i >= 0; i--) {
+        const h = taps[i];
+        const reaction = h.reactions.find(r => handles(r, { type: 'drag' }));
+        if (reaction && !h.scrollId && hit(tapBounds(h), x, y)) {
+          drag.current = { reaction, source: h };
+          return true;
+        }
+      }
+      if (scene.scrolls?.some(s => hit(s, x, y))) return false;
+      const reaction = scene.reactions.find(r => handles(r, { type: 'drag' }));
+      if (!reaction) return false;
+      drag.current = { reaction };
+      return true;
+    },
+    onPanResponderRelease: () => {
+      if (drag.current) fire(drag.current.reaction, drag.current.source);
+      drag.current = null;
+    },
+    onPanResponderTerminate: () => { drag.current = null; },
+  }), [scene, scale, size, taps, fire]);
+
+  function controls(scroll?: MasterScroll) {
+    return taps.filter(h => h.scrollId === scroll?.id).map(h => {
+      let action = h.reactions.find(r => handles(r, { type: 'tap' }));
+      if (!action) return null;
+      // On Home the source arrow scrolls to an avatar on a fixed canvas. Give the
+      // same visible entry point the venue transition authored for the Home swipe.
+      if (!scene.scrolls?.length && reactionActions(action).every(a => a.navigation === 'SCROLL_TO')
+        && (h.name === 'CHI wave footer' || h.motionKey?.includes('Visible map gesture arrow'))) {
+        action = scene.reactions.find(r => handles(r, { type: 'drag' })) ?? action;
+      }
+      const activation = action;
+      const b = tapBounds(h);
+      if (b.w <= 0 || b.h <= 0) return null;
+      return <Pressable key={h.id} testID={'master-action-' + h.id} accessibilityRole="button" accessibilityLabel={h.name}
+        onPress={() => fire(activation, h)} style={{ position: 'absolute', left: b.x, top: b.y, width: b.w, height: b.h }} />;
+    });
+  }
+  const pageClick = scene.reactions.find(r => handles(r, { type: 'tap' }));
+  const entryDelay = transitionDurationMs(state.lastTransition, reduced);
+  const timers = [{ id: scene.id, reactions: scene.reactions, source: undefined as Hotspot | undefined },
+    ...taps.map(h => ({ id: h.id, reactions: h.reactions, source: h }))].flatMap(owner =>
+    owner.reactions.flatMap((reaction, i) => {
+      const delay = timerDelayMs(reaction.trigger);
+      if (delay === null) return [];
+      if (reduced && owner.source && /journey avatar|looping texture/i.test(owner.source.name)
+        && reactionActions(reaction).every(action => action.navigation === 'CHANGE_TO')) return [];
+      const key = [version, owner.id, i, JSON.stringify(reactionActions(reaction))].join('/');
+      return <ReactionTimer key={key} delay={entryDelay + delay} fire={() => fire(reaction, owner.source)} />;
+    }));
+  let scrollRequest: MasterScrollRequest | undefined;
+  if (state.scrollRequest) {
+    const target = [...scene.layers, ...taps].find(node => node.id === state.scrollRequest?.nodeId);
+    const viewport = scene.scrolls?.find(s => s.id === target?.scrollId || s.id === state.scrollRequest?.nodeId);
+    if (viewport) scrollRequest = { scrollId: viewport.id, y: Math.max(0,(target?.y ?? viewport.y) - viewport.y),
+      x: Math.max(0,(target?.x ?? viewport.x) - viewport.x), animated: !reduced, token: state.scrollRequest.sequence };
+  }
+  const componentKey = (scene.instances ?? []).map(i => state.variants[i.id] ?? '').join('|');
+  const sceneKey = scene.id + '/' + componentKey;
+  return <View style={[s.stage, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <View ref={root} testID={'master-screen-' + scene.id} style={s.stage} onLayout={onLayout} {...pan.panHandlers}>
+      {scale > 0 && <View style={{ position: 'absolute', width: scene.width, height: scene.height,
+        left: (size.w - scene.width) / 2, top: (size.h - scene.height) / 2, transform: [{ scale }] }}>
+        {state.overlays.length > 0 && [state.frameId, ...state.overlays.slice(0, -1)].map((id, i) =>
+          <View key={i + '/' + id} style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <MasterScene scene={projectMasterScene(scenes[id], state.variants, scenes)} values={state.variables} templates={scenes} scrollOffsets={scrollOffsets} />
+          </View>)}
+        <MasterTransition sceneKey={sceneKey} sceneName={scene.name} transition={state.lastTransition}
+          width={scene.width} height={scene.height} layers={scene.layers} reducedMotion={reduced} values={state.variables}>
+          <MasterScene scene={scene} values={state.variables} templates={scenes} scrollRequest={scrollRequest}
+            renderScrollOverlay={controls} scrollOffsets={scrollOffsets}>
+            {pageClick && <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
+              accessibilityLabel={scene.name} onPress={() => fire(pageClick)} />}
+            {controls()}
+          </MasterScene>
+        </MasterTransition>
+        {timers}
+      </View>}
+    </View>
+  </View>;
+}
+
+const s = StyleSheet.create({ stage: { flex: 1, backgroundColor: '#fff', overflow: 'hidden' } });

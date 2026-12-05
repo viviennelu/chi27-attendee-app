@@ -1,8 +1,8 @@
-# CHI 2027 attendee app: onboarding
+# CHI 2027 attendee app
 
-A React Native app built with Expo and TypeScript. It takes an attendee through onboarding and makes their collectible attendee card.
+A React Native app built with Expo and TypeScript. Create an attendee card, explore the conference venue and schedule, complete side quests, and redeem points for collectible packs.
 
-It runs on iOS, Android and the web from one codebase, and follows the CHI '27 onboarding designs in Figma.
+The onboarding and the [final master prototype](https://www.figma.com/design/JCwGikY0V9xVAA56P3sEkO?node-id=297-12622) run together on iOS, Android, and the web. Design assets, fonts, and prototype interactions are bundled with the app.
 
 ## The flow
 
@@ -14,18 +14,18 @@ It runs on iOS, Android and the web from one codebase, and follows the CHI '27 o
    4. **CHI connection:** attendance as a single-select list with short descriptions, and a role dropdown with an optional second role.
    5. **Fun fact:** prompts stay hidden until you tap **Need a spark?**, which inserts a random starter.
 3. **Your card.** The generated trading card shows your robot, role, affiliation, interests and fun fact.
-4. **Handoff.** **Enter CHI** flies your robot out of the card. It types "I'm ready to explore CHI 2027!" and walks off to the right, into the team's Monday home screen.
-5. **Home.** Shows today's schedule with a suggestion based on your interests, a points meter, and your robot in the skyline scene. Tap the robot to see your card.
-6. **Edit profile.** Edit every answer, plus robot colour, accessory and card colour, with a live mini-card preview. **Cancel** throws away your changes.
+4. **Enter CHI.** This button starts the master welcome animation. The robot types its greeting, exits, and enters the Monday Home scene.
+5. **At the venue.** Use Home to open the venue map, inspect sessions, switch days, see saved events, scan at a check-in, or visit CHI Connect.
+6. **Packs and pickup.** Tap the points bar on Home to enter the Gallery. Spend 500 points on one pack, 700 on two, or 900 on three. The test wallet starts at 2,500. Open the foil to spend the points, swipe through the draw, tap cards to inspect them, and return to the Gallery or open the next prepaid pack. The Gallery also leads to the physical pickup ticket.
 
-Answers are saved on the device with AsyncStorage, so the app picks up where you left off.
+Profile answers, spendable points, the collection, and pickup state are saved on the device. Returning attendees start on Home. Scan and pickup interactions follow the local conference demo.
 
 ## Running it
 
-You need Node 20 or later.
+Use Node 22.13 or newer in the 22.x line, or Node 24.3 or newer in the 24.x line.
 
 ```bash
-npm install
+npm ci
 npm start          # then press i (iOS simulator), a (Android emulator) or w (web)
 ```
 
@@ -35,6 +35,7 @@ Other scripts:
 
 ```bash
 npm run typecheck  # tsc --noEmit
+npm test                         # interaction and component-state checks
 npx expo export --platform web   # static web build in dist/
 ```
 
@@ -51,16 +52,11 @@ src/
   art/                  SVG artwork: robot mascot, skyline, CHI wave, platform, QR placeholder, icons
   components/           buttons, chips, option list, text field, dropdown sheet, attendee card, toast
   fields/               the five question groups, shared by onboarding and the edit screen
-  screens/              Welcome, Step, Profile, Edit, Handoff, Home
+  screens/              Welcome, Step, Profile, Edit
+  master/               master entrance, responsive stage, touch targets, card motion and state
+    generated/          exported scene layouts, authored interactions and initial values
+assets/master/           local venue artwork, card faces, pack illustrations and icons
 assets/chi2027-banner.png   official CHI '27 banner artwork
 ```
 
-## Notes and next steps
-
-- **Navigation** is a small state machine in `store.tsx`, not a router library, because the flow is linear. If the app grows beyond onboarding, move it to `expo-router`.
-- **Sample content:** session titles, rooms and times on the home screen are placeholders. So is the QR pattern on the card, which isn't a scannable code. QR sharing is planned for the conference.
-- **Home buttons:** Friends, menu, scan and schedule are shown but marked "coming soon".
-- **Accessibility:**
-  - Every control has a role, a label and a selected/checked state.
-  - Animations respect the OS reduce-motion setting.
-  - Tap targets are at least 44 pt.
+The master player uses the original frame geometry for both graphics and touch targets. Text, balances and controls render natively. Screen transitions and card turns respect the device’s Reduce Motion setting.

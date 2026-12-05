@@ -1,0 +1,402 @@
+import React, { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import {
+  Image, Platform, ScrollView, StyleSheet, Text, View,
+  type NativeScrollEvent, type NativeSyntheticEvent, type StyleProp, type TextStyle, type ViewStyle,
+} from 'react-native';
+import Svg, { Ellipse, SvgXml } from 'react-native-svg';
+import { masterAssets } from './assets';
+import { MasterMotionLayer, useMasterMotionRole } from './MasterTransition';
+import type { MasterVariables } from './runtime';
+
+export type MasterValues = MasterVariables;
+export interface MasterBounds { x: number; y: number; w: number; h: number }
+export interface MasterClip extends MasterBounds { radius?: number }
+
+export interface MasterLayer extends MasterBounds {
+  id: string;
+  name: string;
+  type: 'text' | 'image' | 'rect' | 'ellipse' | 'ref';
+  motionKey?: string;
+  path?: string;
+  contentKey?: string;
+  opacity?: number;
+  rotation?: number;
+  rotateX?: number;
+  rotateY?: number;
+  rotateZ?: number;
+  translateZ?: number;
+  perspective?: number;
+  backfaceVisible?: boolean;
+  visible?: boolean;
+  widthScale?: number;
+  text?: string;
+  font?: string;
+  fontSize?: number;
+  fontWeight?: string | number;
+  italic?: boolean;
+  align?: string;
+  verticalAlign?: string;
+  lineHeight?: number;
+  letterSpacing?: number;
+  color?: string;
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  radius?: number;
+  asset?: string;
+  ref?: string;
+  clip?: MasterClip;
+  scrollId?: string;
+  instancePath?: readonly string[];
+  bindings?: { text?: string; visible?: string; width?: string };
+  visibilityBindings?: readonly string[];
+}
+
+export interface MasterScroll extends MasterBounds {
+  id: string;
+  name: string;
+  contentW: number;
+  contentH: number;
+  direction: 'VERTICAL' | 'HORIZONTAL' | 'BOTH';
+}
+
+export interface MasterInstance extends MasterBounds {
+  id: string;
+  name: string;
+  componentSetId: string;
+  initialVariant: string;
+  instancePath?: readonly string[];
+}
+
+export interface MasterSceneData {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  background?: string;
+  layers: readonly MasterLayer[];
+  scrolls?: readonly MasterScroll[];
+  instances?: readonly MasterInstance[];
+  componentSetId?: string;
+}
+
+export interface MasterScrollRequest {
+  scrollId: string;
+  x?: number;
+  y?: number;
+  animated?: boolean;
+  token?: number | string;
+}
+
+export interface MasterScrollPosition { x: number; y: number; requestToken?: number | string }
+
+export interface MasterSceneProps {
+  scene: MasterSceneData;
+  values: MasterValues;
+  templates?: Readonly<Record<string, MasterSceneData>>;
+  scrollRequest?: MasterScrollRequest;
+  /** A host-owned cache; clear entries on navigation that requests a scroll reset. */
+  scrollOffsets?: Map<string, MasterScrollPosition>;
+  /** Content uses original scene coordinates, including interactive hit targets. */
+  renderScrollOverlay?: (scroll: MasterScroll) => ReactNode;
+  style?: StyleProp<ViewStyle>;
+  children?: ReactNode;
+}
+
+type LayerRun =
+  | { kind: 'clip'; clip?: MasterClip; layers: MasterLayer[] }
+  | { kind: 'scroll'; scroll: MasterScroll; layers: MasterLayer[] };
+
+const EMPTY: readonly MasterScroll[] = [];
+const EMPTY_TEMPLATES: Readonly<Record<string, MasterSceneData>> = {};
+const s = StyleSheet.create({
+  scene: { position: 'relative', overflow: 'hidden' },
+  crop: { position: 'absolute', overflow: 'hidden' },
+  origin: { position: 'absolute' },
+  fill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+  textBox: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden' },
+});
+
+function sameClip(a?: MasterClip, b?: MasterClip) {
+  return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h &&
+    (a.radius ?? 0) === (b.radius ?? 0));
+}
+
+// Consecutive descendants of one Figma clipping frame share a single native clip.
+function groupLayers(layers: readonly MasterLayer[], scrolls: readonly MasterScroll[]): LayerRun[] {
+  const runs: LayerRun[] = [];
+  const viewports = new Map(scrolls.map(scroll => [scroll.id, scroll]));
+  const scrolling = new Map<string, Extract<LayerRun, { kind: 'scroll' }>>();
+  for (const layer of layers) {
+    const viewport = layer.scrollId ? viewports.get(layer.scrollId) : undefined;
+    if (viewport) {
+      let run = scrolling.get(viewport.id);
+      if (!run) {
+        run = { kind: 'scroll', scroll: viewport, layers: [] };
+        scrolling.set(viewport.id, run);
+        runs.push(run);
+      }
+      run.layers.push(layer);
+    } else {
+      const last = runs[runs.length - 1];
+      if (last?.kind === 'clip' && sameClip(last.clip, layer.clip)) last.layers.push(layer);
+      else runs.push({ kind: 'clip', clip: layer.clip, layers: [layer] });
+    }
+  }
+  for (const scroll of scrolls) {
+    if (!scrolling.has(scroll.id)) runs.push({ kind: 'scroll', scroll, layers: [] });
+  }
+  return runs;
+}
+
+function bounds(b: MasterBounds): ViewStyle {
+  return { position: 'absolute', left: b.x, top: b.y, width: Math.max(0, b.w), height: Math.max(0, b.h) };
+}
+
+function fontWeight(value?: string | number): number {
+  if (typeof value === 'number') return value;
+  const weight = value?.toLowerCase().replace(/[\s_-]+/g, '') ?? '';
+  const n = Number.parseInt(weight, 10);
+  if (Number.isFinite(n)) return n;
+  if (/black|heavy|extrabold/.test(weight)) return 800;
+  if (/semibold|demibold/.test(weight)) return 600;
+  if (weight.includes('bold')) return 700;
+  if (weight.includes('medium')) return 500;
+  if (weight.includes('light')) return 300;
+  return 400;
+}
+
+function typography(layer: MasterLayer): TextStyle {
+  const font = layer.font || 'Inter';
+  const weight = fontWeight(layer.fontWeight ?? font.split(/[_\s-]/).slice(1).join(''));
+  // Loaded Google font files are distinct families in Expo. Adding a second native
+  // fontWeight to these names makes Android fall back to its system face.
+  let family = font;
+  let nativeItalic = !!layer.italic;
+  let nativeWeight: TextStyle['fontWeight'];
+  if (/^inter(?:$|[\s_-])/i.test(font)) {
+    family = weight >= 750 ? 'Inter_800ExtraBold' : weight >= 650 ? 'Inter_700Bold'
+      : weight >= 550 ? 'Inter_600SemiBold' : weight >= 450 ? 'Inter_500Medium' : 'Inter_400Regular';
+  } else if (/^rubik(?:$|[\s_-])/i.test(font)) {
+    family = weight >= 850 ? 'Rubik_900Black' : weight >= 650 ? 'Rubik_700Bold'
+      : weight >= 550 ? 'Rubik_600SemiBold' : weight >= 450 ? 'Rubik_500Medium' : 'Rubik_400Regular';
+  } else if (font === 'IBM Plex Mono') {
+    family = weight >= 600 ? 'IBMPlexMono_700Bold' : 'IBMPlexMono_500Medium';
+  } else if (font === 'Barlow Condensed') {
+    family = nativeItalic ? 'BarlowCondensed_800ExtraBold_Italic' : 'BarlowCondensed_800ExtraBold';
+    nativeItalic = false;
+  } else if (font === 'DM Sans') {
+    family = 'DMSans_500Medium';
+  } else if (font === 'Space Mono') {
+    family = 'SpaceMono_700Bold';
+  } else {
+    if (/mono|courier|consolas/i.test(font)) family = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
+    nativeWeight = Math.max(100, Math.min(900, Math.round(weight / 100) * 100)) as TextStyle['fontWeight'];
+  }
+  const align = layer.align?.toLowerCase();
+  return {
+    fontFamily: family, fontWeight: nativeWeight, fontStyle: nativeItalic ? 'italic' : 'normal',
+    fontSize: layer.fontSize ?? 14, lineHeight: layer.lineHeight, letterSpacing: layer.letterSpacing,
+    color: layer.color ?? layer.fill ?? '#000000',
+    textAlign: align === 'right' || align === 'center' || align === 'justify' ? align : 'left',
+    includeFontPadding: false,
+  };
+}
+
+function boundValue(values: MasterValues, id: string | undefined) {
+  return id === undefined ? undefined : values[id];
+}
+
+function layerVisible(layer: MasterLayer, values: MasterValues) {
+  const setting = boundValue(values, layer.bindings?.visible);
+  return (setting === undefined ? layer.visible !== false : Boolean(setting)) &&
+    !layer.visibilityBindings?.some(id => values[id] === false || values[id] === 0);
+}
+
+interface DrawContext {
+  values: MasterValues;
+  templates: Readonly<Record<string, MasterSceneData>>;
+  ancestors: readonly string[];
+}
+
+const Leaf = memo(function Leaf({ layer, index, context }: {
+  layer: MasterLayer; index: number; context: DrawContext;
+}) {
+  const { values, templates, ancestors } = context;
+  if (!layerVisible(layer, values)) return null;
+  const variableWidth = boundValue(values, layer.bindings?.width);
+  const width = typeof variableWidth === 'number' && Number.isFinite(variableWidth)
+    ? Math.max(0, variableWidth * (layer.widthScale ?? 1)) : layer.w;
+  if (!(width > 0 && layer.h > 0)) return null;
+
+  const layout: ViewStyle = {
+    ...bounds({ ...layer, w: width }), opacity: layer.opacity,
+    transform: layer.rotation ? [{ rotate: layer.rotation + 'deg' }] : undefined,
+  };
+  let content: ReactNode;
+  switch (layer.type) {
+    case 'text': {
+      const value = boundValue(values, layer.bindings?.text);
+      const display = value === undefined || typeof value === 'object' ? layer.text ?? '' : String(value);
+      const align = layer.verticalAlign?.toLowerCase();
+      content = (
+        <View style={[s.textBox, { justifyContent: align === 'center' ? 'center' : align === 'bottom' ? 'flex-end' : 'flex-start' }]}>
+          <Text allowFontScaling={false} style={typography(layer)}>{display}</Text>
+        </View>
+      );
+      break;
+    }
+    case 'image': {
+      const asset = layer.asset ? masterAssets[layer.asset] : undefined;
+      if (asset === undefined) return null;
+      content = typeof asset === 'object' && 'xml' in asset
+        ? <SvgXml xml={asset.xml} width={width} height={layer.h} preserveAspectRatio="none" />
+        : <Image accessible={false} fadeDuration={0} source={asset} resizeMode="stretch"
+            style={{ width, height: layer.h }} />;
+      break;
+    }
+    case 'ellipse': {
+      const stroke = layer.stroke ? Math.max(0, layer.strokeWidth ?? 0) : 0;
+      content = (
+        <Svg width={width} height={layer.h}>
+          <Ellipse cx={width / 2} cy={layer.h / 2} rx={Math.max(0, (width - stroke) / 2)}
+            ry={Math.max(0, (layer.h - stroke) / 2)} fill={layer.fill ?? 'none'}
+            stroke={layer.stroke ?? 'none'} strokeWidth={stroke} />
+        </Svg>
+      );
+      break;
+    }
+    case 'ref': {
+      const key = layer.ref ?? layer.asset;
+      const template = key ? templates[key] : undefined;
+      if (!template || ancestors.includes(template.id) || template.width <= 0 || template.height <= 0) return null;
+      const scaled: ViewStyle = {
+        position: 'absolute', left: (width - template.width) / 2, top: (layer.h - template.height) / 2,
+        transform: [{ scaleX: width / template.width }, { scaleY: layer.h / template.height }],
+      };
+      content = <SceneBody scene={template} context={{ ...context, ancestors: [...ancestors, template.id] }}
+        style={scaled} />;
+      break;
+    }
+    default:
+      content = <View style={[s.fill, { backgroundColor: layer.fill, borderColor: layer.stroke,
+        borderWidth: layer.stroke ? layer.strokeWidth ?? 0 : 0, borderRadius: layer.radius ?? 0 }]} />;
+  }
+  return <MasterMotionLayer layer={layer} index={index} style={layout} pointerEvents="none"
+    participates={ancestors.length === 1}>{content}</MasterMotionLayer>;
+});
+
+function CroppedLayers({ run, context, sceneW, sceneH, indices }: {
+  run: Extract<LayerRun, { kind: 'clip' }>; context: DrawContext; sceneW: number; sceneH: number;
+  indices: ReadonlyMap<MasterLayer, number>;
+}) {
+  const nodes = run.layers.map(layer => <Leaf key={layer.id} layer={layer} index={indices.get(layer) ?? 0} context={context} />);
+  const clip = run.clip;
+  if (!clip) return <>{nodes}</>;
+  if (clip.w <= 0 || clip.h <= 0) return null;
+  return (
+    <View pointerEvents="none" style={[s.crop, bounds(clip), { borderRadius: clip.radius ?? 0 }]}>
+      <View style={[s.origin, { left: -clip.x, top: -clip.y, width: sceneW, height: sceneH }]}>{nodes}</View>
+    </View>
+  );
+}
+
+type ViewportProps = Pick<MasterSceneProps, 'scrollRequest' | 'scrollOffsets' | 'renderScrollOverlay'> & {
+  run: Extract<LayerRun, { kind: 'scroll' }>; context: DrawContext; scene: MasterSceneData;
+  indices: ReadonlyMap<MasterLayer, number>;
+};
+
+function Viewport({ run, scene, context, indices, renderScrollOverlay, scrollRequest, scrollOffsets }: ViewportProps) {
+  const { scroll } = run;
+  const vertical = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const horizontal = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const nested = scroll.direction === 'BOTH';
+  const isHorizontal = scroll.direction === 'HORIZONTAL';
+  const width = Math.max(scroll.w, scroll.contentW);
+  const height = Math.max(scroll.h, scroll.contentH);
+  const fullW = Math.max(scene.width, scroll.x + width);
+  const fullH = Math.max(scene.height, scroll.y + height);
+  const groups = useMemo(() => groupLayers(run.layers, EMPTY), [run.layers]);
+  const role = useMasterMotionRole();
+  const cacheKey = scene.id + '/' + scroll.id;
+  const initial = useRef(scrollOffsets?.get(cacheKey));
+  const requestId = scrollRequest?.scrollId;
+  const requestToken = scrollRequest?.token;
+  const requestX = scrollRequest?.x;
+  const requestY = scrollRequest?.y;
+  const animateRequest = scrollRequest?.animated;
+  useEffect(() => {
+    if (role === 'outgoing') return;
+    const stored = scrollOffsets?.get(cacheKey);
+    const requested = requestId === scroll.id &&
+      (requestToken === undefined || stored?.requestToken !== requestToken);
+    const restore = initial.current;
+    initial.current = undefined;
+    if (!requested && !restore) return;
+    const frame = requestAnimationFrame(() => {
+      const x = requested ? requestX ?? 0 : restore?.x ?? 0;
+      const y = requested ? requestY ?? 0 : restore?.y ?? 0;
+      const animated = requested && (animateRequest ?? true);
+      if (isHorizontal || nested) horizontal.current?.scrollTo({ x, y: 0, animated });
+      if (!isHorizontal) vertical.current?.scrollTo({ x: 0, y, animated });
+      if (requested) scrollOffsets?.set(cacheKey, { x, y, requestToken });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [requestId, requestToken, requestX, requestY, animateRequest, scroll.id, nested, isHorizontal,
+    scrollOffsets, cacheKey, role]);
+  function remember(event: NativeSyntheticEvent<NativeScrollEvent>, axis: 'x' | 'y') {
+    if (!scrollOffsets || role === 'outgoing') return;
+    const old = scrollOffsets.get(cacheKey) ?? { x: 0, y: 0 };
+    scrollOffsets.set(cacheKey, { ...old, [axis]: event.nativeEvent.contentOffset[axis] });
+  }
+
+  const body = (
+    <View pointerEvents="box-none" style={[s.origin, { left: -scroll.x, top: -scroll.y, width: fullW, height: fullH }]}>
+      {groups.map((group, i) => group.kind === 'clip' &&
+        <CroppedLayers key={i} run={group} context={context} sceneW={fullW} sceneH={fullH} indices={indices} />)}
+      {renderScrollOverlay?.(scroll)}
+    </View>
+  );
+  const content = { width, height };
+  const frameStyle = bounds(scroll);
+  if (nested) return (
+    <ScrollView ref={vertical} style={frameStyle} nestedScrollEnabled directionalLockEnabled
+      scrollEventThrottle={16} onScroll={scrollOffsets ? event => remember(event, 'y') : undefined}
+      contentContainerStyle={{ width: scroll.w, height }}>
+      <ScrollView ref={horizontal} horizontal nestedScrollEnabled directionalLockEnabled
+        scrollEventThrottle={16} onScroll={scrollOffsets ? event => remember(event, 'x') : undefined}
+        style={{ width: scroll.w, height }} contentContainerStyle={content}>{body}</ScrollView>
+    </ScrollView>
+  );
+  return <ScrollView ref={isHorizontal ? horizontal : vertical} horizontal={isHorizontal}
+    scrollEventThrottle={16} onScroll={scrollOffsets ? event => remember(event, isHorizontal ? 'x' : 'y') : undefined}
+    style={frameStyle} contentContainerStyle={content} directionalLockEnabled>{body}</ScrollView>;
+}
+
+type SceneBodyProps = Pick<MasterSceneProps, 'scene' | 'style' | 'children' | 'renderScrollOverlay' | 'scrollRequest' | 'scrollOffsets'> &
+  { context: DrawContext; transparent?: boolean };
+
+function SceneBody({ scene, context, transparent, renderScrollOverlay, scrollRequest, scrollOffsets, style, children }: SceneBodyProps) {
+  const groups = useMemo(() => groupLayers(scene.layers, scene.scrolls ?? EMPTY), [scene.layers, scene.scrolls]);
+  const indices = useMemo(() => new Map(scene.layers.map((layer, index) => [layer, index])), [scene.layers]);
+  return (
+    <View pointerEvents="box-none" style={[s.scene, { width: scene.width, height: scene.height }, style,
+      { backgroundColor: transparent ? 'transparent' : scene.background }]}>
+      {groups.map((group, i) => group.kind === 'scroll'
+        ? <Viewport key={group.scroll.id} run={group} scene={scene} context={context} indices={indices}
+            renderScrollOverlay={renderScrollOverlay} scrollRequest={scrollRequest} scrollOffsets={scrollOffsets} />
+        : <CroppedLayers key={'clip:' + i} run={group} context={context} indices={indices}
+            sceneW={scene.width} sceneH={scene.height} />)}
+      {children}
+    </View>
+  );
+}
+
+/** Intrinsic Figma coordinates. The screen host applies one scale to visuals and gestures together. */
+export const MasterScene = memo(function MasterScene({ scene, values, templates = EMPTY_TEMPLATES, ...rest }: MasterSceneProps) {
+  const role = useMasterMotionRole();
+  const context = useMemo<DrawContext>(() => ({
+    values, templates, ancestors: [scene.id],
+  }), [values, templates, scene.id]);
+  return <SceneBody {...rest} scene={scene} context={context} transparent={role === 'outgoing'} />;
+});
