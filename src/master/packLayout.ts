@@ -5,6 +5,7 @@ type Node = MasterBounds & Pick<MasterLayer, 'name' | 'clip' | 'motionKey' | 'sc
   'lineHeight' | 'letterSpacing' | 'radius' | 'strokeWidth' | 'perspective' | 'translateZ'>;
 type Placement = { scale: number; dx: number; dy: number; scrollId?: string };
 const width = 390, originalHeight = 844;
+export const bundleChoiceSceneId = '335:9526';
 const unchanged: Placement = { scale: 1, dx: 0, dy: 0 };
 const fullPage = (b: MasterBounds) => b.x === 0 && b.y === 0 && b.w === width && b.h === originalHeight;
 const shift = (dy: number): Placement => ({ ...unchanged, dy });
@@ -37,15 +38,79 @@ function artPlacement(height: number, center: number, halfHeight: number, top: n
   return { scale, dx: (1 - scale) * width / 2, dy: cy - center * scale };
 }
 
+/** The same three offers stay on screen while browser chrome or orientation changes. */
+function fitBundleChoices<T extends InteractiveMasterScene>(scene: T, height: number): T {
+  if (height === originalHeight) return scene;
+  const landscape = height < 500;
+  // In landscape, three columns make use of the width. Shrink the whole composition
+  // only when the usable height is smaller than its header, choices and footer.
+  const scale = landscape ? Math.min(1, height / 270) : 1;
+  const available = height / scale;
+  const delta = Math.max(0, available - originalHeight);
+  const footer = landscape ? available - 46 : Math.min(683 + delta * .7, available - 64);
+  const gap = clamp(8 + (available - 500) * .06, 8, 18);
+  const footerGap = clamp(12 + (available - 510) * .1, 12, 36);
+  const top = landscape ? 124 + (available - 270) * .2 : 233 + delta * .28;
+  const row = landscape ? Math.min(138, footer - 8 - top)
+    : Math.min(126, (footer - footerGap - top - 2 * gap) / 3);
+
+  function place<N extends Node>(node: N): N {
+    if (fullPage(node)) return { ...node, h: height };
+    const path = node.motionKey ?? node.name;
+    const choice = /^Bundle choice · ([123])(?:\/(.*))?$/.exec(path);
+    let frame: Partial<MasterLayer> = {};
+    if (choice) {
+      const index = Number(choice[1]) - 1, part = choice[2];
+      if (landscape) {
+        const x = 16 + index * 122, w = 114;
+        if (!part) frame = { x, y: top, w, h: row };
+        else if (part === 'Quantity') frame = { x, y: top + row * .06, w, h: 22, fontSize: 17, align: 'center' };
+        else if (part === 'Contents') frame = { x, y: top + row * .30, w, h: 17, align: 'center' };
+        else if (part === 'Cost') frame = { x, y: top + row * .51, w, h: 21, fontSize: 16, align: 'center' };
+        else frame = { x: x + (w - node.w) / 2, y: top + row - 23, h: 19 };
+      } else {
+        const y = top + index * (row + gap);
+        const first = Math.min(27, (row - 49) / 2);
+        const second = Math.min(69, row - 28);
+        if (!part) frame = { y, h: row };
+        else if (part === 'Quantity' || part === 'Cost') frame = { y: y + first };
+        else frame = { y: y + second + (part === 'Contents' ? 1 : 0) };
+      }
+    } else if (path === 'Keep saving' || path === 'Keep saving/Label') {
+      frame = path === 'Keep saving' ? { y: footer, h: landscape ? 40 : 50 }
+        : { y: footer + (landscape ? 10 : 15) };
+    } else if (landscape) {
+      switch (path) {
+        case 'Edition • CHI 2027': frame = { y: 3 }; break;
+        case 'Screen title': frame = { y: 18, h: 28, fontSize: 23, lineHeight: 28 }; break;
+        case 'Back': frame = { y: 1 }; break;
+        case 'Back/Label': frame = { y: 13 }; break;
+        case 'Balance · home glass': frame = { y: 46, h: 66 }; break;
+        case 'Balance heading': frame = { y: 54, h: 16, fontSize: 12 }; break;
+        case 'Wallet · available points': frame = { y: 70, h: 25, fontSize: 21 }; break;
+        case 'Cards per pack': frame = { y: 56, h: 21, fontSize: 17 }; break;
+        case 'Per pack': frame = { y: 77, h: 15 }; break;
+        case 'Payment timing': frame = { y: 101, h: 20 }; break;
+      }
+    }
+    const fitted = { ...node, ...frame };
+    // The exported Select and Locked labels clip to their own pill rectangles.
+    if (node.clip) fitted.clip = { ...node.clip, x: fitted.x, y: fitted.y, w: fitted.w, h: fitted.h };
+    return apply(fitted, { scale, dx: width * (1 - scale) / 2, dy: 0 }, height);
+  }
+  return { ...scene, height, layers: scene.layers.map(place), hotspots: scene.hotspots.map(place),
+    instances: scene.instances?.map(place) };
+}
+
 export function adaptPackScene<T extends InteractiveMasterScene>(scene: T, height: number): T | undefined {
   const { name } = scene;
   const summary = name === 'CHI / Pack reveal / State=Summary' || name.includes('Finish from ');
-  const choices = name === 'Digital packs · Choose a bundle';
+  if (scene.id === bundleChoiceSceneId) return fitBundleChoices(scene, height);
   const opening = /^O\d/.test(name);
   const draw = /^(D\d|Ultra Rare ·|Legendary ·)/.test(name);
   const detail = name.includes('CHI / Card details');
   const packState = name === 'Digital pack · More points needed' || name.startsWith('CHI / Pack states /');
-  if (scene.width !== width || scene.height !== originalHeight || !(summary || choices || opening || draw || detail || packState)) return;
+  if (scene.width !== width || scene.height !== originalHeight || !(summary || opening || draw || detail || packState)) return;
   // When the phone rotates, keep type and artwork readable in the host's scrolling stage.
   height = Math.max(560, height);
   if (height === originalHeight) return scene;
@@ -63,23 +128,20 @@ export function adaptPackScene<T extends InteractiveMasterScene>(scene: T, heigh
 
   // Dense collections retain full-size tiles and full-width buttons when browser chrome
   // shortens the viewport. Only the region between the header and footer scrolls.
-  const bodyTop = choices ? 223 : 181;
-  const bodyBottom = choices ? 655 : 758;
-  const footerTop = choices
-    ? Math.min(683 + Math.max(0, delta) * .7, height - 74)
-    : height - 80;
-  const shortList = (summary || choices) && footerTop - 8 < bodyBottom;
-  const scrollId = choices ? 'mobile-bundle-options' : 'mobile-pack-summary';
-  const viewport: MasterScroll = { id: scrollId, name: choices ? 'Pack choices' : 'Collected cards',
+  const bodyTop = 181, bodyBottom = 758;
+  const footerTop = height - 80;
+  const shortList = summary && footerTop - 8 < bodyBottom;
+  const scrollId = 'mobile-pack-summary';
+  const viewport: MasterScroll = { id: scrollId, name: 'Collected cards',
     x: 0, y: bodyTop, w: width, h: Math.max(1, footerTop - bodyTop - 8),
     contentW: width, contentH: bodyBottom - bodyTop, direction: 'VERTICAL' };
 
   function position(node: Node): Placement {
     if (fullPage(node)) return unchanged;
-    if (summary || choices) {
+    if (summary) {
       // The two outgoing card prints in the final swipe retain the same pose as the draw.
-      if (summary && /^(Front print|Back print|Contact shadow)$/.test(node.name)) return art;
-      if (node.y >= (choices ? 683 : 764)) return shift(footerTop - (choices ? 683 : 764));
+      if (/^(Front print|Back print|Contact shadow)$/.test(node.name)) return art;
+      if (node.y >= 764) return shift(footerTop - 764);
       if (node.y >= bodyTop) return shortList ? { ...unchanged, scrollId } : shift(Math.max(0, delta) * .28);
       return unchanged;
     }

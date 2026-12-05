@@ -1,3 +1,5 @@
+import { settlePackInventory } from './packDraw.ts';
+
 /** An interpreter for the native Figma reactions exported with the master screens. */
 export type MasterColor = { r: number; g: number; b: number; a?: number };
 export type MasterValue = string | number | boolean | MasterColor;
@@ -58,6 +60,8 @@ export interface MasterState extends Route {
 }
 
 export interface ActionContext {
+  /** A purchase's single deal, shared across any React state update replay. */
+  drawPack?: () => number[];
   /** Transient frames animate between visits without adding a Back destination. */
   rememberCurrentRoute?: boolean;
   sourceNodeId?: string;
@@ -205,7 +209,8 @@ export function applyMasterActions(
     }
   }
   run(actions);
-  return state;
+  const variables = settlePackInventory(initial.variables, state.variables, context.drawPack);
+  return variables === state.variables ? state : { ...state, variables };
 }
 
 export type MasterInput =

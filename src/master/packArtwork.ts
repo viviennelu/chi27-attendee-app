@@ -2,30 +2,27 @@ import { Asset } from 'expo-asset';
 import { Image, Platform } from 'react-native';
 import { masterAssets } from './assets';
 
-// These are the resting screens where the player decides when to open or swipe.
-// Decode only the upcoming pack/card while the current artwork is on display.
-const upcoming: Record<string, readonly string[]> = {
-  '335:9526': ['328:15714', '328:20263', '328:20323'],
-  '328:15714': ['328:20263', '328:20323'],
-  '328:20382': ['328:20745', '328:20807'],
-  '328:20868': ['328:21243', '328:21305'],
-  '328:21366': ['328:22677', '328:21741'],
-  '328:21802': ['328:22914', '328:22177'],
-};
 const warmed = new Set<string>();
+const wrapper = ['aalirr11pasjy3', 'a1pxou8w11n0nq4', 'aw7mv1rxwb3sl', 'aj24vigt9eqpq', 'p3d-sealed'];
 
-interface ArtScene { layers: readonly { asset?: string }[] }
-export function warmUpcomingPackArt(sceneId: string, scenes: Record<string, ArtScene>) {
-  for (const id of upcoming[sceneId] ?? []) {
-    for (const layer of scenes[id].layers) {
-      if (!layer.asset || warmed.has(layer.asset)) continue;
-      const key = layer.asset, source = masterAssets[key];
-      if (!source || (typeof source === 'object' && 'xml' in source)) continue;
-      const uri = Asset.fromModule(source).uri;
-      // Native release builds can use already-bundled drawable identifiers.
-      if (!uri || (Platform.OS !== 'web' && !/^https?:\/\//i.test(uri))) continue;
-      warmed.add(key);
-      void Image.prefetch(uri).then(ok => { if (!ok) warmed.delete(key); }, () => warmed.delete(key));
-    }
+function warm(key: string) {
+  if (warmed.has(key)) return;
+  const source = masterAssets[key];
+  if (!source || (typeof source === 'object' && 'xml' in source)) return;
+  const uri = Asset.fromModule(source).uri;
+  if (!uri || (Platform.OS !== 'web' && !/^https?:\/\//i.test(uri))) return;
+  warmed.add(key);
+  void Image.prefetch(uri).then(ok => { if (!ok) warmed.delete(key); }, () => warmed.delete(key));
+}
+
+export function warmUpcomingPackArt(sceneId: string, cards: readonly number[] | undefined) {
+  if (sceneId === '335:9526' || sceneId === '328:15714') {
+    wrapper.forEach(warm);
+    return;
+  }
+  for (const design of cards ?? []) {
+    warm('p3d-front-' + String(design).padStart(2, '0'));
+    if (design >= 19) warm('p3d-gold');
+    else if (design >= 15) warm('p3d-silver');
   }
 }

@@ -46,9 +46,40 @@ test('both special reveals settle on the same scaled print as the subsequent sta
   }
 });
 
-test('short screens scroll pack choices and awards while footer buttons stay reachable', () => {
+test('all bundle choices and their actions fit on one screen at phone heights and in landscape', () => {
+  const source = scenes['335:9526'];
+  for (const height of [190, 220, 320, 390, 499, 500, 568, 620, 692.25, 812, 844, 960]) {
+    const fitted = adaptPackScene(source, height);
+    near(fitted.height, height);
+    assert.equal(fitted.scrolls?.length ?? 0, 0);
+    const keep = fitted.hotspots.find(h => h.name === 'Keep saving');
+    const pay = layer(fitted, 'Payment timing');
+    for (const h of fitted.hotspots) {
+      assert.ok(h.y >= 0 && h.y + h.h <= height + .01 && h.x >= 0 && h.x + h.w <= 390.01);
+      assert.equal(h.scrollId, undefined);
+      assert.equal(h.reactions, source.hotspots.find(a => a.id === h.id).reactions);
+    }
+    let last;
+    for (const n of [1, 2, 3]) {
+      const name = 'Bundle choice · ' + n;
+      const card = layer(fitted, name), hit = fitted.hotspots.find(h => h.name === name);
+      for (const key of ['x', 'y', 'w', 'h']) near(hit[key], card[key]);
+      assert.ok(pay.y + pay.h <= card.y + .01 && card.y + card.h <= keep.y + .01);
+      if (last) assert.ok(last.y + last.h <= card.y || last.x + last.w <= card.x);
+      for (const child of fitted.layers.filter(l => l.motionKey?.startsWith(name + '/'))) {
+        assert.ok(child.x >= card.x - .01 && child.x + child.w <= card.x + card.w + .01);
+        assert.ok(child.y >= card.y - .01 && child.y + child.h <= card.y + card.h + .01);
+        if (child.clip) {
+          for (const key of ['x', 'y', 'w', 'h']) near(child.clip[key], child[key]);
+        }
+      }
+      last = card;
+    }
+  }
+});
+
+test('short screens scroll awards while the Gallery button stays reachable', () => {
   for (const [id, button, item] of [
-    ['335:9526', 'Keep saving', 'Bundle choice · 3'],
     ['328:22553', 'Go to Gallery', 'Inspect 8'],
     ['328:22615', 'Go to Gallery', 'Inspect 8'],
     ['328:20261', 'Go to Gallery', 'Inspect 8'],

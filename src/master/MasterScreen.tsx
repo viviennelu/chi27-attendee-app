@@ -16,6 +16,10 @@ import { demoFriend, savedFriendCard, savedFriendCardKey, snapshotFriendCard } f
 import { prepareFriendScene } from './friendScenes';
 import { populateHomeSchedule } from './homeSchedule';
 import { warmUpcomingPackArt } from './packArtwork';
+import { drawPack, getActivePack } from './packDraw';
+import { createGalleryProjection } from './packGallery';
+import { populatePackPresentation } from './packPresentation';
+import { bundleChoiceSceneId } from './packLayout';
 import { projectMasterScene } from './projectVariants';
 import { adaptMobileScene, isEventDetailsScene } from './mobileLayout';
 import { withNavigationControls } from './navigationControls';
@@ -35,6 +39,7 @@ type Hotspot = MasterBounds & {
 };
 type Scene = MasterSceneData & { hotspots: readonly Hotspot[]; reactions: readonly FigmaReaction[] };
 const scenes: Record<string, Scene> = hydrateMasterScenes(require('./generated/scenes.json'));
+const populateGallery = createGalleryProjection(scenes);
 const defaults = require('./generated/variables.json') as MasterVariables;
 const HOME = '315:44860';
 const noop = () => {};
@@ -143,7 +148,9 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
     const home = populateHomeSchedule(frame, state.variables, scenes);
     const populated = populateSchedule(home, state.variables, scenes);
     const projected = projectMasterScene(populated, state.variants, scenes) as Scene;
-    return withNavigationControls(adaptMobileScene(prepareFriendScene(projected, friendName), viewportHeight), scale);
+    const collection = populateGallery(projected, state.variables);
+    const pack = populatePackPresentation(collection, state.variables, scenes);
+    return withNavigationControls(adaptMobileScene(prepareFriendScene(pack, friendName), viewportHeight), scale);
   }, [state.variables, state.variants, viewportHeight, friendName, scale]);
   const scene = useMemo(() => layoutScene(raw), [raw, layoutScene]);
   const homeAvatar = preparingEntrance && scene.id === HOME
@@ -173,7 +180,10 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
     if (Math.abs(scrollY.current - y) > 0.5) pageScroll.current?.scrollTo({ y, animated: false });
     scrollY.current = y;
   }, [scene.id, scrollRoom, pageOffsets]);
-  useEffect(() => { warmUpcomingPackArt(scene.id, scenes); }, [scene.id]);
+  useEffect(() => {
+    if (!raw.name.startsWith('D') && !raw.name.startsWith('O1') && raw.id !== '335:9526') return;
+    warmUpcomingPackArt(raw.id, getActivePack(state.variables));
+  }, [raw, state.variables]);
   const taps = useMemo(() => scene.hotspots.filter(h => visible(h, state.variables)), [scene, state.variables]);
   const version = state.navigationVersion;
   const rememberCurrentRoute = !isAutomaticMapStep(raw);
@@ -189,7 +199,10 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
       type: 'SET_VARIABLE', variableId: savedFriendCardKey,
       variableValue: { type: 'STRING', resolvedType: 'STRING', value: snapshotFriendCard(demoFriend) },
     }] : actions;
+    // React can replay a state updater. A confirmed tap gets exactly one deal.
+    let dealt: number[] | undefined;
     setState(prev => prev && applyMasterActions(prev, withScheduledCheckIn(scanActions, prev.variables), {
+      drawPack: () => (dealt ??= drawPack()),
       expectedNavigationVersion: version, sourceNodeId: source?.id, rememberCurrentRoute,
       instanceId: source?.instancePath?.[source.instancePath.length - 1],
       changeTargets: source?.changeTargets, resolveFrame: id => scenes[id]?.id,
@@ -357,7 +370,7 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
     <View ref={root} testID={'master-screen-' + scene.id} style={s.stage} onLayout={onLayout} {...pan.panHandlers}>
       <ScrollView ref={pageScroll} style={s.page} nestedScrollEnabled bounces={false}
         contentInsetAdjustmentBehavior="never" disableScrollViewPanResponder keyboardShouldPersistTaps="handled"
-        scrollEnabled={!isEventDetailsScene(scene) && (Platform.OS === 'web' || scrollRoom > 1)}
+        scrollEnabled={scene.id !== bundleChoiceSceneId && !isEventDetailsScene(scene) && (Platform.OS === 'web' || scrollRoom > 1)}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16} onScroll={event => {
           scrollY.current = event.nativeEvent.contentOffset.y;
