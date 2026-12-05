@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { adaptMobileScene } from './mobileLayout.ts';
 import { hydrateMasterScenes } from './sceneManifest.ts';
+import { prepareFriendScene, friendTileAsset } from './friendScenes.ts';
 
 const require = createRequire(import.meta.url);
 const scenes = hydrateMasterScenes(require('./generated/scenes.json'));
@@ -13,10 +14,12 @@ const close = (a, b) => assert.ok(Math.abs(a - b) < .01, `${a} differs from ${b}
 
 test('Friends fits the viewport and keeps Add more friends visible and tappable', () => {
   for (const height of [300, 566, 720, 844, 960]) {
-    const friends = at('315:57457', height);
+    const friends = adaptMobileScene(prepareFriendScene(scenes['315:57457'], 'Alex Morgan'), height);
     const button = named(friends.layers, 'Add more friends');
     const target = named(friends.hotspots, 'Add more friends');
-    const friend = named(friends.hotspots, 'Alex — open personal card');
+    const friend = named(friends.hotspots, 'Alex Morgan — open personal card');
+    const tile = friends.layers.find(layer => layer.asset === friendTileAsset);
+    assert.deepEqual([tile.x, tile.y, tile.w, tile.h], [friend.x, friend.y, friend.w, friend.h]);
     assert.equal(friends.height, height);
     assert.ok(friend.y + friend.h < button.y);
     assert.ok(button.y + button.h < height);
@@ -24,15 +27,16 @@ test('Friends fits the viewport and keeps Add more friends visible and tappable'
   }
 });
 
-test('the friend confirmation fits the entire card and Done button in the viewport', () => {
+test('the friend confirmation keeps the status and Done button around a scrollable profile and meeting', () => {
   for (const height of [420, 566, 720, 844, 960]) {
-    const confirmation = at('315:57437', height);
-    const context = named(confirmation.layers, 'Meeting context');
+    const confirmation = adaptMobileScene(prepareFriendScene(scenes['315:57437'], 'Alex Morgan'), height);
+    const status = named(confirmation.layers, 'Added status');
     const target = named(confirmation.hotspots, 'Done');
     const button = confirmation.layers.find(layer => layer.name === 'Done' && layer.type === 'rect');
     assert.equal(confirmation.height, height);
     assert.ok(confirmation.layers.every(layer => layer.y >= 0 && layer.y + layer.h <= height));
-    assert.ok(context.y + context.h < target.y);
+    assert.ok(status.y + status.h < target.y - 100);
+    assert.equal(confirmation.friendMeeting.place, 'Animals & Nature · Exhibit Hall');
     assert.deepEqual([button.x, button.y, button.w, button.h], [target.x, target.y, target.w, target.h]);
   }
 });

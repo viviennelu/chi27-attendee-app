@@ -11,6 +11,9 @@ import { useStore, type Rect } from '../state/store';
 import { MasterScene, type MasterBounds, type MasterSceneData, type MasterScroll, type MasterScrollPosition, type MasterScrollRequest } from './MasterScene';
 import { MasterTransition } from './MasterTransition';
 import { myChiCardLayers } from './MyChiCard';
+import { FriendProfileContext, useFriendProfile } from './FriendProfileContext';
+import { demoFriend, savedFriendCard, savedFriendCardKey, snapshotFriendCard } from './friendProfile';
+import { prepareFriendScene } from './friendScenes';
 import { warmUpcomingPackArt } from './packArtwork';
 import { projectMasterScene } from './projectVariants';
 import { adaptMobileScene } from './mobileLayout';
@@ -97,9 +100,13 @@ export default function MasterScreen(preparation: EntrancePreparation) {
     const encoded = JSON.stringify(state.variables);
     writes.current = writes.current.then(() => AsyncStorage.setItem(storageKey, encoded)).catch(noop);
   }, [state?.variables, storageKey]);
+  const encodedFriend = state?.variables[savedFriendCardKey];
+  const friend = useMemo(() => savedFriendCard(encodedFriend), [encodedFriend]);
   if (!state) return <View style={s.stage} />;
   return <MasterAvatarProvider appearance={p.av} name={p.name}>
-    <MasterPlayer state={state} setState={setState} {...preparation} />
+    <FriendProfileContext.Provider value={friend}>
+      <MasterPlayer state={state} setState={setState} {...preparation} />
+    </FriendProfileContext.Provider>
   </MasterAvatarProvider>;
 }
 
@@ -107,6 +114,7 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
   state: MasterState; setState: React.Dispatch<React.SetStateAction<MasterState | null>>;
 }) {
   const { restart } = useStore();
+  const friendName = useFriendProfile().name;
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const root = useRef<ViewInstance>(null);
@@ -128,9 +136,11 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
   const columnWidth = size.w > 600 ? Math.min(430, size.w) : size.w;
   const scale = columnWidth / raw.width;
   const viewportHeight = scale > 0 ? size.h / scale : raw.height;
-  const layoutScene = useCallback((frame: Scene) =>
-    adaptMobileScene(projectMasterScene(populateSchedule(frame, state.variables, scenes), state.variants, scenes) as Scene, viewportHeight),
-  [state.variables, state.variants, viewportHeight]);
+  const layoutScene = useCallback((frame: Scene) => {
+    const populated = populateSchedule(frame, state.variables, scenes);
+    const projected = projectMasterScene(populated, state.variants, scenes) as Scene;
+    return adaptMobileScene(prepareFriendScene(projected, friendName), viewportHeight);
+  }, [state.variables, state.variants, viewportHeight, friendName]);
   const scene = useMemo(() => layoutScene(raw), [raw, layoutScene]);
   const homeAvatar = preparingEntrance && scene.id === HOME
     ? scene.layers.find(layer => layer.motionKey === 'Journey avatar/mini-avatar') : undefined;
@@ -169,7 +179,13 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
       restart('step');
       return;
     }
-    setState(prev => prev && applyMasterActions(prev, actions, {
+    // Only the simulated attendee QR supplies Alex's questionnaire; event scans and
+    // opening a previously collected card must never overwrite a saved profile.
+    const scanActions = source?.id === '315:56179' ? [...actions, {
+      type: 'SET_VARIABLE', variableId: savedFriendCardKey,
+      variableValue: { type: 'STRING', resolvedType: 'STRING', value: snapshotFriendCard(demoFriend) },
+    }] : actions;
+    setState(prev => prev && applyMasterActions(prev, scanActions, {
       expectedNavigationVersion: version, sourceNodeId: source?.id, rememberCurrentRoute,
       instanceId: source?.instancePath?.[source.instancePath.length - 1],
       changeTargets: source?.changeTargets, resolveFrame: id => scenes[id]?.id,

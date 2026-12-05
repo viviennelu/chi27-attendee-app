@@ -121,8 +121,10 @@ function venueLayout(scene: InteractiveMasterScene, h: number): Layout {
       : { scale } };
   }
   if (scene.id === '315:57437') {
-    const scale = Math.min(1, h / baseHeight);
-    return { height: h, place: () => ({ scale, dy: (h - baseHeight * scale) / 2 }) };
+    const bottomMargin = h < 700 ? 20 : 44;
+    const doneTop = h - bottomMargin - 50;
+    return { height: h, place: node => node.name === 'Done' ? { dy: doneTop - 750 }
+      : { dy: h < 520 ? -24 : 0 } };
   }
   if (scene.id === '315:45375') {
     // This intermediate frame is one composed zoom between Home and the map.

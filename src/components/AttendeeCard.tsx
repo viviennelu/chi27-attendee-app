@@ -4,7 +4,7 @@ import Icon from '../art/Icon';
 import Robot from '../art/Robot';
 import { QrPlaceholder } from '../art/Scenery';
 import type { CardColor } from '../data';
-import { affText, attendText, cardColor, type Profile, pronText, roleText, tagList } from '../state/profile';
+import { affText, attendText, cardColor, type AttendeeCardProfile, pronText, roleText, tagList } from '../state/profile';
 import { C, F, FAM_STRONG, FAM_TINT } from '../theme';
 import { Tag } from './ui';
 
@@ -19,15 +19,19 @@ const CARD_FILL: Record<CardColor, { strong: string; tint: string }> = {
 export const cardFill = (c: CardColor) => CARD_FILL[c];
 
 type Props = {
-  p: Profile;
+  p: AttendeeCardProfile;
   /** Hide the robot (used while it flies out during the handoff). */
   hideRobot?: boolean;
   /** The scrollable sharing view has room for every selected tag. */
   showAllTags?: boolean;
+  compact?: boolean;
+  showInterestHint?: boolean;
 };
 
 /** The collectible attendee card generated from the onboarding answers. */
-const AttendeeCard = forwardRef<ViewInstance, Props>(function AttendeeCard({ p, hideRobot, showAllTags }, robotRef) {
+const AttendeeCard = forwardRef<ViewInstance, Props>(function AttendeeCard({
+  p, hideRobot, showAllTags, compact = false, showInterestHint = true,
+}, robotRef) {
   const fill = cardFill(cardColor(p));
   const pro = pronText(p);
   const aff = affText(p);
@@ -35,18 +39,37 @@ const AttendeeCard = forwardRef<ViewInstance, Props>(function AttendeeCard({ p, 
   const tags = tagList(p);
   const shown = showAllTags ? tags : tags.slice(0, 6);
   const rest = tags.length - shown.length;
-  return (
-    <View style={s.card} accessibilityLabel={`Attendee card for ${p.name || 'you'}`}>
-      <View style={[s.top, { backgroundColor: fill.strong }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.name}>{p.name.trim() || 'Your name'}</Text>
-          {!!pro && <Text style={s.pro}>{pro}</Text>}
+  const label = `Attendee card for ${p.name || 'you'}`;
+  const header = (
+    <View style={[s.top, compact && s.compactHeader, { backgroundColor: fill.strong }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={s.name} numberOfLines={compact ? 1 : undefined}>{p.name.trim() || 'Your name'}</Text>
+        {!compact && !!pro && <Text style={s.pro}>{pro}</Text>}
+      </View>
+      <View style={s.rarity} accessibilityLabel="Rarity: 1st Edition">
+        <View style={s.diamond} />
+        <Text style={s.rarityText}>1st Edition</Text>
+      </View>
+    </View>
+  );
+  if (compact) {
+    return <View style={[s.card, s.compact]} accessibilityLabel={label}>
+      {header}
+      <View style={s.compactBody}>
+        <View style={[s.compactArt, { backgroundColor: fill.tint }]}>
+          <Robot name={p.name} color={p.av.c} accessory={p.av.a} width={60} />
         </View>
-        <View style={s.rarity} accessibilityLabel="Rarity: 1st Edition">
-          <View style={s.diamond} />
-          <Text style={s.rarityText}>1st Edition</Text>
+        <View style={s.compactDetails}>
+          <Text style={s.compactRole} numberOfLines={1}>{roleText(p)}</Text>
+          {!!aff && <Text style={s.compactAff} numberOfLines={1}>{aff}</Text>}
+          {!!p.fun.trim() && <Text style={s.compactTagline} numberOfLines={2}>{p.fun.trim()}</Text>}
         </View>
       </View>
+    </View>;
+  }
+  return (
+    <View style={s.card} accessibilityLabel={label}>
+      {header}
       <View style={[s.art, { backgroundColor: fill.tint }]}>
         <Text style={s.no}>No. {p.no}</Text>
         <View ref={robotRef} collapsable={false} style={{ marginTop: 10, opacity: hideRobot ? 0 : 1 }}>
@@ -66,17 +89,17 @@ const AttendeeCard = forwardRef<ViewInstance, Props>(function AttendeeCard({ p, 
           </View>
         )}
       </View>
-      <View style={s.box}>
+      {(shown.length > 0 || showInterestHint || !!p.fun.trim()) && <View style={s.box}>
         <View style={s.tags}>
           {shown.length ? (
             shown.map((t) => <Tag key={t.kind + t.label} label={t.label} kind={t.kind} />)
-          ) : (
+          ) : showInterestHint ? (
             <Text style={{ fontFamily: F.regular, fontSize: 12, color: C.muted }}>Interests you pick will show here</Text>
-          )}
+          ) : null}
           {rest > 0 && <Tag label={`+${rest} more`} kind="more" />}
         </View>
         {!!p.fun.trim() && <Text style={s.fun}>{p.fun.trim()}</Text>}
-      </View>
+      </View>}
       <View style={s.foot}>
         <View style={s.qr}>
           <QrPlaceholder seed={p.name + p.no} size={36} />
@@ -93,6 +116,14 @@ const AttendeeCard = forwardRef<ViewInstance, Props>(function AttendeeCard({ p, 
 export default AttendeeCard;
 
 const s = StyleSheet.create({
+  compact: { maxWidth: '100%', height: '100%', borderRadius: 18, shadowRadius: 6, shadowOpacity: .13, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
+  compactHeader: { paddingTop: 7, paddingBottom: 7 },
+  compactBody: { flex: 1, flexDirection: 'row', borderTopWidth: 1.5, borderColor: C.navy },
+  compactArt: { width: 78, alignItems: 'center', justifyContent: 'center', borderRightWidth: 1, borderColor: C.line },
+  compactDetails: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: 12 },
+  compactRole: { fontFamily: F.bold, fontSize: 13, lineHeight: 17, color: C.ink },
+  compactAff: { fontFamily: F.regular, fontSize: 12, lineHeight: 16, color: C.ink2 },
+  compactTagline: { marginTop: 5, fontFamily: F.medium, fontSize: 13, lineHeight: 17, color: C.ink2 },
   card: { width: '100%', maxWidth: 300, alignSelf: 'center', backgroundColor: C.surface, borderWidth: 2, borderColor: C.navy, borderRadius: 22, overflow: 'hidden', shadowColor: C.navy, shadowOpacity: 0.25, shadowRadius: 16, shadowOffset: { width: 0, height: 10 }, elevation: 6 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10 },
   name: { fontFamily: F.display, fontSize: 19, lineHeight: 21, color: C.ink },

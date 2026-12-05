@@ -34,6 +34,11 @@ export type Profile = {
   pts: number;
 };
 
+/** The questionnaire answers and appearance printed on an attendee card. */
+export type AttendeeCardProfile = Pick<Profile,
+  'name' | 'pron' | 'pronC' | 'exp' | 'topics' | 'custom' | 'aff' | 'affKind' |
+  'attend' | 'role' | 'role2' | 'roleOther' | 'twoRoles' | 'fun' | 'av' | 'card' | 'no'>;
+
 export const blankProfile = (): Profile => ({
   screen: 'welcome',
   step: 1,
@@ -67,26 +72,26 @@ export const initials = (n: string) => {
   return w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '';
 };
 
-export const pronText = (s: Profile) =>
+export const pronText = (s: AttendeeCardProfile) =>
   s.pron === 'custom' ? s.pronC.trim() : s.pron && s.pron !== 'none' ? s.pron : '';
 
-export const affText = (s: Profile) =>
+export const affText = (s: AttendeeCardProfile) =>
   s.affKind === 'org' ? s.aff : s.affKind === 'independent' ? 'Independent / unaffiliated' : '';
 
-const roleName = (s: Profile, r: string) => (r === 'Other' ? s.roleOther.trim() || 'Other' : r);
+const roleName = (s: AttendeeCardProfile, r: string) => (r === 'Other' ? s.roleOther.trim() || 'Other' : r);
 
-export const roleText = (s: Profile) => {
+export const roleText = (s: AttendeeCardProfile) => {
   const r = [s.role, s.twoRoles ? s.role2 : ''].filter(Boolean).map((x) => roleName(s, x));
   return r.length ? r.join(' + ') : 'CHI attendee';
 };
 
-export const attendText = (s: Profile) =>
+export const attendText = (s: AttendeeCardProfile) =>
   ({ first: 'First-time attendee', returning: 'Returning attendee', frequent: 'Frequent attendee' } as Record<string, string>)[
     s.attend
   ] ?? '';
 
 /** Card colour: explicit choice, else the family of the first topic picked. */
-export const cardColor = (s: Profile): CardColor =>
+export const cardColor = (s: AttendeeCardProfile): CardColor =>
   s.card !== 'auto'
     ? s.card
     : s.topics.length
@@ -107,7 +112,7 @@ export const answered = (s: Profile, n: number) =>
           : !!s.fun.trim();
 
 export type Tag = { label: string; kind: Family | 'exp' };
-export const tagList = (s: Profile): Tag[] => [
+export const tagList = (s: AttendeeCardProfile): Tag[] => [
   ...s.topics.map((x) => ({ label: x, kind: (TOPIC_FAMILY[x] ?? 'blue') as Family })),
   ...s.custom.map((x) => ({ label: x, kind: 'custom' as const })),
   ...s.exp.map((x) => ({ label: x, kind: 'exp' as const })),

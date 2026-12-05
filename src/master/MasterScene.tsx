@@ -7,6 +7,9 @@ import Svg, { Ellipse, SvgXml } from 'react-native-svg';
 import { masterAssets } from './assets';
 import { MasterMotionLayer, stableLayerKeys, useMasterMotionRole, useMasterPaint, type LayerTrack } from './MasterTransition';
 import { MasterAvatar } from '../art/MasterAvatar';
+import { ConnectionAvatar, isConnectionAvatar } from './ConnectionAvatars';
+import { friendTileAsset } from './friendScenes';
+import { FriendCardDetail, FriendCardTile } from './FriendCards';
 import { isMasterAvatarLayer } from './masterMotionPlan';
 import MyChiCard, { MY_CHI_CARD_SCENE, myChiCardLayers } from './MyChiCard';
 import { DecorativeMotion, FloatingWaypoint } from './DecorativeMotion';
@@ -85,6 +88,7 @@ export interface MasterSceneData {
   scrolls?: readonly MasterScroll[];
   instances?: readonly MasterInstance[];
   componentSetId?: string;
+  friendMeeting?: { place: string; time: string };
 }
 
 export interface MasterScrollRequest {
@@ -270,6 +274,14 @@ const Leaf = memo(function Leaf({ layer, track, context }: {
       break;
     }
     case 'image': {
+      if (layer.asset === friendTileAsset) {
+        content = <FriendCardTile bounds={{ x: 0, y: 0, w: width, h: layer.h }} />;
+        break;
+      }
+      if (isConnectionAvatar(layer)) {
+        content = <ConnectionAvatar layer={layer} width={width} />;
+        break;
+      }
       if (isMasterAvatarLayer(layer)) {
         content = <MasterAvatar layer={layer} width={width} height={layer.h} />;
         break;
@@ -423,6 +435,8 @@ function SceneBody({ scene, context, motionPlan, renderScrollOverlay, scrollRequ
   const visual = (motionPlan?.layers ?? scene.layers) as readonly MasterLayer[];
   const groups = useMemo(() => groupLayers(myChiCardLayers(scene.id, visual), scene.scrolls ?? EMPTY), [scene.id, visual, scene.scrolls]);
   const paint = useMemo<LayerPaint>(() => motionPlan ?? { keys: stableLayerKeys(visual) }, [motionPlan, visual]);
+  const friendStatus = scene.friendMeeting && scene.layers.find(l => l.id === '315:57439');
+  const friendDone = scene.friendMeeting && scene.layers.find(l => l.id === '315:57455');
   return (
     <View pointerEvents="box-none" style={[s.scene, { width: scene.width, height: scene.height }, style,
       { backgroundColor: scene.background }]}>
@@ -432,6 +446,8 @@ function SceneBody({ scene, context, motionPlan, renderScrollOverlay, scrollRequ
         : <CroppedLayers key={'clip:' + i} run={group} context={context} paint={paint}
             sceneW={scene.width} sceneH={scene.height} />)}
       {scene.id === MY_CHI_CARD_SCENE && <MyChiCard />}
+      {scene.friendMeeting && friendStatus && friendDone && <FriendCardDetail meeting={scene.friendMeeting}
+        top={friendStatus.y + friendStatus.h + 2} bottom={scene.height - friendDone.y + 4} />}
       {children}
     </View>
   );
