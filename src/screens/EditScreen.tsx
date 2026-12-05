@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import Robot from '../art/Robot';
@@ -49,6 +49,17 @@ export default function EditScreen() {
   const { p, ui, update, cancelEdit, saveEdit } = useStore();
   const insets = useSafeAreaInsets();
   const scroll = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { cancelEdit(); return true; });
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.repeat) { event.preventDefault(); cancelEdit(); }
+    };
+    if (Platform.OS === 'web') window.addEventListener('keydown', escape);
+    return () => {
+      back.remove();
+      if (Platform.OS === 'web') window.removeEventListener('keydown', escape);
+    };
+  }, [cancelEdit]);
 
   const save = () => {
     if (!saveEdit()) scroll.current?.scrollTo({ y: 0, animated: true });

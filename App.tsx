@@ -20,7 +20,7 @@ function equalBounds(a: Rect | null, b: Rect) {
 }
 
 function Root() {
-  const { p, ui, setUi, navigate } = useStore();
+  const { p, ui, editingFromHome, setUi, navigate } = useStore();
   const root = useRef<ViewInstance>(null);
   const { width, height } = useWindowDimensions();
   const reduced = useReducedMotion();
@@ -61,11 +61,11 @@ function Root() {
       <StatusBar style={p.screen === 'welcome' ? 'light' : 'dark'} />
       {p.screen === 'welcome' && <WelcomeScreen />}
       {p.screen === 'step' && <StepScreen />}
-      {p.screen === 'edit' && <EditScreen />}
-      {atHome && <View style={StyleSheet.absoluteFill} pointerEvents={entering ? 'none' : 'auto'}
+      {(atHome || editingFromHome) && <View style={[StyleSheet.absoluteFill, editingFromHome && s.hidden]} pointerEvents={entering ? 'none' : 'auto'}
         accessibilityElementsHidden={entering} importantForAccessibility={entering ? 'no-hide-descendants' : 'auto'}>
         <MasterScreen preparingEntrance={entering} onHomePose={receivePose} />
       </View>}
+      {p.screen === 'edit' && <EditScreen />}
       {/* Keep the actual, possibly scrolled card visible until Home is measured.
           The overlay takes over its robot on the same render that hides the original. */}
       {(p.screen === 'profile' || (entering && !covered)) &&
@@ -96,6 +96,7 @@ export default function App() {
 }
 
 const s = StyleSheet.create({
+  hidden: { display: 'none' },
   // On the web build, keep a phone-width column centred in the browser.
   stage: { flex: 1, backgroundColor: Platform.OS === 'web' ? '#EEEDF7' : C.bg, alignItems: 'center' },
   app: { flex: 1, width: '100%', maxWidth: Platform.OS === 'web' ? 430 : undefined, backgroundColor: C.bg, overflow: 'hidden' },

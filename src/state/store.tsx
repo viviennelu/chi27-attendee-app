@@ -25,6 +25,7 @@ type Patch = Partial<Profile> | ((p: Profile) => Partial<Profile>);
 type Store = {
   p: Profile;
   ui: Ui;
+  editingFromHome: boolean;
   update: (patch: Patch) => void;
   setUi: (patch: Partial<Ui>) => void;
   navigate: (screen: Screen, dir?: NavDir, patch?: Partial<Profile>) => void;
@@ -58,7 +59,7 @@ const initialUi = (): Ui => ({
 export function StoreProvider({ children, onReady }: { children: React.ReactNode; onReady?: () => void }) {
   const [p, setP] = useState<Profile | null>(null);
   const [ui, setUiState] = useState<Ui>(initialUi);
-  const editSnap = useRef<{ snap: Profile; back: Screen } | null>(null);
+  const editSnap = useRef<Profile | null>(null);
 
   // Load once.
   useEffect(() => {
@@ -78,15 +79,15 @@ export function StoreProvider({ children, onReady }: { children: React.ReactNode
     })();
   }, [onReady]);
 
-  // Save questionnaire edits in batches. Persist the welcome screen immediately
-  // so reloading straight after a restart keeps the attendee at the beginning.
+  // The editor previews its draft live. Only the saved card survives a reload.
+  const savedProfile = p?.screen === 'edit' ? editSnap.current : p;
   useEffect(() => {
-    if (!p) return;
-    const save = () => { AsyncStorage.setItem(KEY, JSON.stringify(p)).catch(() => {}); };
-    if (p.screen === 'welcome') { save(); return; }
+    if (!savedProfile) return;
+    const save = () => { AsyncStorage.setItem(KEY, JSON.stringify(savedProfile)).catch(() => {}); };
+    if (savedProfile.screen !== 'step') { save(); return; }
     const t = setTimeout(save, 150);
     return () => clearTimeout(t);
-  }, [p]);
+  }, [savedProfile]);
 
   const update = useCallback((patch: Patch) => {
     setP((prev) => (prev ? { ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) } : prev));
@@ -128,15 +129,16 @@ export function StoreProvider({ children, onReady }: { children: React.ReactNode
     };
 
     const startEdit = () => {
-      editSnap.current = { snap: p, back: p.screen };
+      editSnap.current = p;
       setUi({ nameErr: false, dir: 'up' });
       update({ screen: 'edit' });
     };
 
     const cancelEdit = () => {
-      const s = editSnap.current;
+      const original = editSnap.current;
+      editSnap.current = null;
       setUi({ nameErr: false, dir: 'bwd' });
-      if (s) setP({ ...s.snap, screen: s.back });
+      if (original) setP(original);
       else update({ screen: 'profile' });
     };
 
@@ -146,7 +148,8 @@ export function StoreProvider({ children, onReady }: { children: React.ReactNode
         return false;
       }
       setUi({ dir: 'bwd' });
-      update({ screen: editSnap.current?.back ?? 'profile' });
+      update({ screen: editSnap.current?.screen ?? 'profile' });
+      editSnap.current = null;
       toast('Profile updated');
       return true;
     };
@@ -156,7 +159,8 @@ export function StoreProvider({ children, onReady }: { children: React.ReactNode
       setP(blankProfile());
     };
 
-    return { p, ui, update, setUi, navigate, goStep, finishOnboarding, startEdit, cancelEdit, saveEdit, restart, toast };
+    const editingFromHome = p.screen === 'edit' && editSnap.current?.screen === 'home';
+    return { p, ui, editingFromHome, update, setUi, navigate, goStep, finishOnboarding, startEdit, cancelEdit, saveEdit, restart, toast };
   }, [p, ui, update, setUi, navigate, toast]);
 
   if (!store) return null;

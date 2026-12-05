@@ -121,7 +121,7 @@ export default function MasterScreen(preparation: EntrancePreparation) {
 function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: EntrancePreparation & {
   state: MasterState; setState: React.Dispatch<React.SetStateAction<MasterState | null>>;
 }) {
-  const { restart } = useStore();
+  const { restart, editingFromHome } = useStore();
   const friendName = useFriendProfile().name;
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -218,6 +218,7 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
     return false;
   }, [scene, taps, fire]);
   useEffect(() => {
+    if (editingFromHome) return;
     const goBack = () => {
       if (input({ type: 'key', keyCode: 27 })) return true;
       if (!state.history.length && !state.overlays.length) return false;
@@ -235,7 +236,7 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
       handler.remove();
       if (Platform.OS === 'web') window.removeEventListener('keydown', keydown);
     };
-  }, [input, setState, state.history, state.overlays]);
+  }, [editingFromHome, input, setState, state.history, state.overlays]);
 
   const drag = useRef<{ reaction: FigmaReaction; source?: Hotspot } | null>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
