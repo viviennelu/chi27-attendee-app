@@ -1,21 +1,12 @@
-// Per-weight imports so only the weights we use are bundled.
-import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
-import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
-import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
-import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
-import { Inter_800ExtraBold } from '@expo-google-fonts/inter/800ExtraBold';
-import { Rubik_400Regular } from '@expo-google-fonts/rubik/400Regular';
-import { Rubik_500Medium } from '@expo-google-fonts/rubik/500Medium';
-import { Rubik_700Bold } from '@expo-google-fonts/rubik/700Bold';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from './src/components/Toast';
+import { appFonts } from './src/fonts';
 import EditScreen from './src/screens/EditScreen';
 import MasterScreen from './src/master/MasterScreen';
-import { masterFonts } from './src/master/fonts';
 import ProfileScreen from './src/screens/ProfileScreen';
 import StepScreen from './src/screens/StepScreen';
 import WelcomeScreen from './src/screens/WelcomeScreen';
@@ -44,12 +35,9 @@ function Root() {
 }
 
 export default function App() {
-  const [fontsLoaded] = useFonts({
-    Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold,
-    Rubik_400Regular, Rubik_500Medium, Rubik_700Bold,
-    ...masterFonts,
-  });
-  if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
+  const [fontsLoaded, fontError] = useFonts(appFonts);
+  // If a font ever fails to load, show the app with system fonts rather than a blank screen.
+  if (!fontsLoaded && !fontError) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   return (
     <SafeAreaProvider>
       <View style={s.stage}>

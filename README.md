@@ -43,6 +43,8 @@ npx expo export --platform web   # static web build in dist/
 
 `vercel.json` tells Vercel to run `npm run build:web` (`expo export --platform web`) and serve the generated `dist/` folder. Import the repo in Vercel and keep the defaults; there is nothing to configure in the dashboard.
 
+Fonts are loaded from `assets/fonts/` (see `src/fonts.ts`), not straight from `node_modules`. The web export copies assets into `dist/` along their source path, and Vercel does not deploy folders named `node_modules`, so fonts imported from `@expo-google-fonts/*` would 404 and the app would stay blank. Add new fonts to `assets/fonts/` and `src/fonts.ts` the same way.
+
 ## Project layout
 
 ```
