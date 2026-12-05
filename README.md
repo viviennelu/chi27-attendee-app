@@ -24,7 +24,13 @@ The onboarding and the [final master prototype](https://www.figma.com/design/JCw
 5. **At the venue.** Choose Monday through Friday on Home to see that day’s suggested session. Tap the suggestion to open its details or save it to your schedule. Home also opens the venue map and check-in scanner. **My CHI Card** shows your own onboarding card. In CHI Connect, **Simulate profile scan** collects the demo attendee’s questionnaire card. Open it again in **Friends** to see their customized robot, interests, tagline, and where you met.
 6. **Packs and pickup.** The demo starts with 750 points. Tap the points bar on Home to enter the Gallery. Choose one pack for 500 points, two for 700, or three for 900. Opening the foil confirms the purchase. Each pack draws five cards independently from 20 designs using the probabilities shown under **Draw odds**. A design can repeat within a pack. Swipe through the draw and tap cards to inspect them. From the Gallery, tap **Pickup** to reserve your earned copies and show staff your ticket QR. Reopening Pickup shows the same pending ticket.
 
-Profile answers, spendable points, the collection, and pickup state are saved on the device. Returning attendees start on Home. Scan and pickup interactions follow the local conference demo.
+Returning attendees start on Home. Scan and pickup interactions follow the local conference demo.
+
+## Nicknames and privacy
+
+You can use any nickname you like when you create your attendee card. The name you choose appears on your card.
+
+All saved attendee data stays on your device between visits, including your profile, schedule, points, collected cards, and pickup tickets. We do not collect or share this data. On the web, your progress is saved in the browser you use. Clearing this site's browser data erases that progress.
 
 ## Running it
 
@@ -72,3 +78,11 @@ assets/chi2027-banner.png   official CHI '27 banner artwork
 ```
 
 The master player uses the original frame geometry for both graphics and touch targets. Text, balances and controls render natively. Screen transitions and card turns respect the device’s Reduce Motion setting.
+
+## License
+
+Original work in this repository, including CHI Connect's source code and documentation, is available under the [MIT License](LICENSE).
+
+The bundled fonts use the SIL Open Font License 1.1. Each font family's copyright notice and license text are included in [the font licenses](assets/fonts/licenses/).
+
+Separately licensed artwork and third-party conference branding, including the official CHI ’27 banner, remain subject to their respective rights holders’ terms.
