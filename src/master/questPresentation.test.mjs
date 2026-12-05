@@ -26,6 +26,8 @@ test('map waypoints keep their local artwork without switching the active scene 
   const markerLabel = firstFloor.layers.find(l => l.motionKey?.includes('/Arrow artwork/') && l.type === 'text');
   assert.equal(markerLabel.text, '03');
   assert.equal(markerLabel.color, '#4385ff');
+  const chevrons = firstFloor.layers.find(l => l.name === 'Luminous arrowheads');
+  assert.equal(markerLabel.x + markerLabel.w, chevrons.x);
 });
 
 test('scroll identity follows the recommendations through every walking pose and floor change', () => {

@@ -182,7 +182,7 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
             return { ...layer, asset: 'ag1thdrsa64n3' };
           default:
             return layer.name === '03' && layer.text === '02'
-              ? { ...layer, text: '03', color: '#4385ff' }
+              ? { ...layer, text: '03', color: '#4385ff', w: 24 }
               : layer;
         }
       });
