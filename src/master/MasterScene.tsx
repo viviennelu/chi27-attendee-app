@@ -47,6 +47,7 @@ export interface MasterLayer extends MasterBounds {
   stroke?: string;
   strokeWidth?: number;
   radius?: number;
+  squareBottomCorners?: boolean;
   asset?: string;
   ref?: string;
   clip?: MasterClip;
@@ -309,6 +310,9 @@ const Leaf = memo(function Leaf({ layer, track, context }: {
     default:
       Object.assign(layout, { backgroundColor: layer.fill, borderColor: layer.stroke,
         borderWidth: layer.stroke ? layer.strokeWidth ?? 0 : 0, borderRadius: layer.radius ?? 0 });
+      if (layer.squareBottomCorners) {
+        Object.assign(layout, { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 });
+      }
   }
   if (layer.name === 'Traveling spectrum' || layer.motionKey?.endsWith('Journey avatar/mini-avatar')) {
     content = <DecorativeMotion layer={layer} sceneId={ancestors[0]}>{content}</DecorativeMotion>;

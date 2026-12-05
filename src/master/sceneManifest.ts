@@ -24,6 +24,11 @@ interface PackedMasterManifest {
 
 type HydratedScene = InteractiveMasterScene & { reactions: readonly FigmaReaction[] };
 
+const drawerLinks = [
+  { layerId: '315:45598', name: 'My Cards', destinationId: '328:15712' },
+  { layerId: '315:45600', name: 'Profile', destinationId: '315:56181' },
+];
+
 /** Restore shared, read-only action graphs. Layer, artwork, and instance data stay in place. */
 export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<string, HydratedScene> {
   if (manifest.format !== 'chi-master-scenes-v1') throw new Error('Unrecognized master scene format');
@@ -61,7 +66,29 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
 
   const scenes: Record<string, HydratedScene> = {};
   for (const [id, scene] of Object.entries(manifest.scenes)) {
-    scenes[id] = { ...hydrateOwner(scene), hotspots: scene.hotspots.map(hydrateOwner) };
+    const [background, ...content] = scene.layers;
+    const layers = background?.type === 'rect' && content.some(layer => layer.text === 'EVENT DETAILS')
+      ? [{ ...background, squareBottomCorners: true }, ...content]
+      : scene.layers;
+    const hotspots: MasterHotspot[] = scene.hotspots.map(hydrateOwner);
+    if (id === '315:45589') {
+      for (const { layerId, name, destinationId } of drawerLinks) {
+        const row = layers.find(layer => layer.id === layerId);
+        if (!row) continue;
+        const { x, y, w, h } = row;
+        hotspots.push({
+          id: layerId, name, x, y, w, h,
+          reactions: [{
+            trigger: { type: 'ON_CLICK' },
+            actions: [{
+              type: 'NODE', navigation: 'NAVIGATE', destinationId,
+              transition: { type: 'DISSOLVE', duration: 0.2, easing: { type: 'EASE_IN_AND_OUT' } },
+            }],
+          }],
+        });
+      }
+    }
+    scenes[id] = { ...hydrateOwner(scene), layers, hotspots };
   }
   return scenes;
 }
