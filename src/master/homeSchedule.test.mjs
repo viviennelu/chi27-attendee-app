@@ -24,7 +24,7 @@ test('each weekday is reachable directly, with exactly one vector highlight and 
       const state = tap(start, button(home(start), days[to]));
       for (const h of [568, 844, 960]) {
         const view = adaptMobileScene(home(state), h);
-        assert.equal(view.layers.find(l => l.motionKey === 'week-date-picker/title').text, days[to] + ', November ' + (23 + to));
+        assert.equal(view.layers.find(l => l.motionKey === 'week-date-picker/title').text, days[to] + ', May ' + (10 + to));
         const targets = view.hotspots.filter(h => h.selected !== undefined);
         assert.equal(targets.length, 5);
         const selected = targets.filter(h => h.selected);
