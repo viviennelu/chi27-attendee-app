@@ -3,6 +3,7 @@ import Svg, { Circle, Ellipse, G, Path, Rect, Text as SvgText } from 'react-nati
 import { type Accessory, BODY, type BodyColor } from '../data';
 import { initials } from '../state/profile';
 import { F } from '../theme';
+import { robotCanvas, robotCrop } from './robotGeometry';
 
 const O = '#3D3D3D';
 const Y = '#FFD65A';
@@ -13,7 +14,7 @@ const BAND =
 const st = (w = 2.5) => ({ stroke: O, strokeWidth: w, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const });
 
 /** Native aspect ratio of the robot artwork (viewBox 172 × 243). */
-export const ROBOT_RATIO = 243 / 172;
+export const ROBOT_RATIO = robotCanvas.h / robotCanvas.w;
 
 type Props = {
   color: BodyColor;
@@ -36,7 +37,7 @@ export default function Robot({ color, accessory, name = '', width, height = wid
     <Svg
       width={width}
       height={height}
-      viewBox={cropped ? '33.87 10.19 104.27 228.53' : '0 0 172 243'}
+      viewBox={cropped ? `${robotCrop.x} ${robotCrop.y} ${robotCrop.w} ${robotCrop.h}` : `0 0 ${robotCanvas.w} ${robotCanvas.h}`}
       preserveAspectRatio="none"
       accessibilityRole="image"
       accessibilityLabel={`Robot avatar${ini ? ' with initials ' + ini : ''}`}

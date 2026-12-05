@@ -1,34 +1,80 @@
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
-import React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { Platform, StyleSheet, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from './src/components/Toast';
+import { useReducedMotion } from './src/components/Screen';
 import { appFonts } from './src/fonts';
 import EditScreen from './src/screens/EditScreen';
 import MasterScreen from './src/master/MasterScreen';
+import HomeEntrance from './src/master/HomeEntrance';
 import ProfileScreen from './src/screens/ProfileScreen';
 import StepScreen from './src/screens/StepScreen';
 import WelcomeScreen from './src/screens/WelcomeScreen';
-import { StoreProvider, useStore } from './src/state/store';
+import { StoreProvider, useStore, type Rect } from './src/state/store';
 import { C } from './src/theme';
 
+function equalBounds(a: Rect | null, b: Rect) {
+  return a?.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+}
+
 function Root() {
-  const { p } = useStore();
-  const light = p.screen === 'welcome';
-  let screen: React.ReactNode;
-  switch (p.screen) {
-    case 'welcome': screen = <WelcomeScreen />; break;
-    case 'step': screen = <StepScreen />; break;
-    case 'profile': screen = <ProfileScreen />; break;
-    case 'edit': screen = <EditScreen />; break;
-    default: screen = <MasterScreen />;
-  }
+  const { p, ui, setUi, navigate } = useStore();
+  const root = useRef<ViewInstance>(null);
+  const { width, height } = useWindowDimensions();
+  const reduced = useReducedMotion();
+  const [viewport, setViewport] = useState<Rect | null>(null);
+  const [homePose, setHomePose] = useState<Rect | null>(null);
+  const [covered, setCovered] = useState(false);
+  const atHome = p.screen === 'home' || p.screen === 'handoff';
+  const entering = atHome && ui.enterAnim;
+
+  const measureViewport = useCallback(() => {
+    root.current?.measureInWindow((x, y, w, h) => {
+      if (!(w > 0 && h > 0)) return;
+      const rect = { x, y, w, h };
+      setViewport(old => equalBounds(old, rect) ? old : rect);
+    });
+  }, []);
+  useLayoutEffect(() => {
+    if (entering) measureViewport();
+  }, [entering, width, height, measureViewport]);
+  const enter = useCallback((source: Rect | null) => {
+    setHomePose(null);
+    setCovered(false);
+    setUi({ flip: source, enterAnim: true });
+    navigate('home', 'none');
+  }, [setUi, navigate]);
+  const receivePose = useCallback((rect: Rect) => {
+    setHomePose(old => equalBounds(old, rect) ? old : rect);
+  }, []);
+  const uncoverHome = useCallback(() => setCovered(true), []);
+  const finish = useCallback(() => setUi({ enterAnim: false, flip: null }), [setUi]);
+  useLayoutEffect(() => {
+    if (entering && homePose && reduced) finish();
+  }, [entering, homePose, reduced, finish]);
+  const showEntrance = entering && !!viewport && !!homePose && !reduced;
+
   return (
-    <View style={s.app}>
-      <StatusBar style={light ? 'light' : 'dark'} />
-      {/* key: each screen mounts fresh so its entrance animation and local search state reset. */}
-      <View key={p.screen} style={{ flex: 1 }}>{screen}</View>
+    <View ref={root} collapsable={false} style={s.app} onLayout={measureViewport}>
+      <StatusBar style={p.screen === 'welcome' ? 'light' : 'dark'} />
+      {p.screen === 'welcome' && <WelcomeScreen />}
+      {p.screen === 'step' && <StepScreen />}
+      {p.screen === 'edit' && <EditScreen />}
+      {atHome && <View style={StyleSheet.absoluteFill} pointerEvents={entering ? 'none' : 'auto'}
+        accessibilityElementsHidden={entering} importantForAccessibility={entering ? 'no-hide-descendants' : 'auto'}>
+        <MasterScreen preparingEntrance={entering} onHomePose={receivePose} />
+      </View>}
+      {/* Keep the actual, possibly scrolled card visible until Home is measured.
+          The overlay takes over its robot on the same render that hides the original. */}
+      {(p.screen === 'profile' || (entering && !covered)) &&
+        <View style={StyleSheet.absoluteFill} pointerEvents={entering ? 'none' : 'auto'}
+          accessibilityElementsHidden={entering} importantForAccessibility={entering ? 'no-hide-descendants' : 'auto'}>
+          <ProfileScreen onEnter={enter} hideRobot={showEntrance} />
+        </View>}
+      {showEntrance && <HomeEntrance source={ui.flip} viewport={viewport} home={homePose}
+        onCovered={uncoverHome} onDone={finish} />}
       <Toast />
     </View>
   );

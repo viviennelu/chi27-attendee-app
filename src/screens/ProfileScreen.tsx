@@ -1,30 +1,54 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '../art/Icon';
 import AttendeeCard from '../components/AttendeeCard';
-import Screen from '../components/Screen';
+import Screen, { useReducedMotion } from '../components/Screen';
 import { Button, LinkButton } from '../components/ui';
-import { useStore } from '../state/store';
+import { useStore, type Rect } from '../state/store';
 import { C, F, R } from '../theme';
 
-export default function ProfileScreen() {
-  const { p, ui, setUi, navigate, startEdit } = useStore();
+export default function ProfileScreen({ onEnter, hideRobot }: {
+  onEnter: (source: Rect | null) => void; hideRobot: boolean;
+}) {
+  const { p, ui, navigate, startEdit } = useStore();
   const insets = useSafeAreaInsets();
   const reveal = ui.from === 'reveal';
-  const pop = useRef(new Animated.Value(0)).current;
+  const reduced = useReducedMotion();
+  const robot = useRef<ViewInstance>(null);
+  const measuring = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pop = useRef(new Animated.Value(reduced ? 1 : 0)).current;
 
   useEffect(() => {
-    Animated.timing(pop, { toValue: 1, duration: 600, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
-  }, [pop]);
+    if (reduced) { pop.setValue(1); return; }
+    const animation = Animated.timing(pop, { toValue: 1, duration: 400, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [pop, reduced]);
+  useEffect(() => () => {
+    if (measuring.current !== null) clearTimeout(measuring.current);
+    measuring.current = null;
+  }, []);
 
   const enter = () => {
-    setUi({ enterAnim: true });
-    navigate('home', 'none');
+    if (measuring.current !== null || ui.enterAnim) return;
+    if (reduced || !robot.current) { onEnter(null); return; }
+    pop.stopAnimation();
+    const proceed = (source: Rect | null) => {
+      if (measuring.current === null) return;
+      clearTimeout(measuring.current);
+      measuring.current = null;
+      onEnter(source);
+    };
+    // A clipped/offscreen native view may have no measurement callback.
+    measuring.current = setTimeout(() => proceed(null), 100);
+    robot.current.measureInWindow((x, y, w, h) => {
+      proceed(w > 0 && h > 0 ? { x, y, w, h } : null);
+    });
   };
 
   return (
-    <Screen dir={ui.dir}>
+    <Screen dir={reveal ? 'none' : ui.dir}>
       <View style={[s.top, { paddingTop: insets.top + 18 }]}>
         <View style={s.topRow}>
           {reveal ? (
@@ -58,7 +82,7 @@ export default function ProfileScreen() {
             ],
           }}
         >
-          <AttendeeCard p={p} />
+          <AttendeeCard ref={robot} p={p} hideRobot={hideRobot} />
         </Animated.View>
         <View style={s.ladder}>
           <Text style={s.ladderTitle}>Every card starts at First Edition.</Text>

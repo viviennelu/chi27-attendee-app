@@ -7,7 +7,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MasterAvatarProvider } from '../art/MasterAvatar';
 import { useReducedMotion } from '../components/Screen';
-import { useStore } from '../state/store';
+import { useStore, type Rect } from '../state/store';
 import { MasterScene, type MasterBounds, type MasterSceneData, type MasterScroll, type MasterScrollPosition, type MasterScrollRequest } from './MasterScene';
 import { MasterTransition } from './MasterTransition';
 import { myChiCardLayers } from './MyChiCard';
@@ -30,7 +30,6 @@ type Hotspot = MasterBounds & {
 type Scene = MasterSceneData & { hotspots: readonly Hotspot[]; reactions: readonly FigmaReaction[] };
 const scenes: Record<string, Scene> = hydrateMasterScenes(require('./generated/scenes.json'));
 const defaults = require('./generated/variables.json') as MasterVariables;
-const WELCOME = '315:58115';
 const HOME = '315:44860';
 const noop = () => {};
 
@@ -70,9 +69,13 @@ function tapBounds(h: Hotspot): MasterBounds {
     h: Math.max(0, Math.min(h.y + h.h, h.clip.y + h.clip.h) - y) };
 }
 
-export default function MasterScreen() {
-  const { p, ui, setUi } = useStore();
-  const enterAtWelcome = useRef(ui.enterAnim);
+interface EntrancePreparation {
+  preparingEntrance?: boolean;
+  onHomePose?: (pose: Rect) => void;
+}
+
+export default function MasterScreen(preparation: EntrancePreparation) {
+  const { p } = useStore();
   const storageKey = 'chi27-master-v1/' + p.no;
   const [state, setState] = useState<MasterState | null>(null);
   useEffect(() => {
@@ -83,12 +86,11 @@ export default function MasterScreen() {
         const raw = await AsyncStorage.getItem(storageKey);
         if (raw) variables = restoreMasterVariables(defaults, JSON.parse(raw));
       } catch { /* Invalid local data starts a new conference wallet. */ }
-      if (mounted) setState(createMasterState(enterAtWelcome.current ? WELCOME : HOME, variables));
+      if (mounted) setState(createMasterState(HOME, variables));
     }
     void restore();
-    setUi({ enterAnim: false });
     return () => { mounted = false; };
-  }, [storageKey, setUi]);
+  }, [storageKey]);
   const writes = useRef(Promise.resolve());
   useEffect(() => {
     if (!state) return;
@@ -97,11 +99,11 @@ export default function MasterScreen() {
   }, [state?.variables, storageKey]);
   if (!state) return <View style={s.stage} />;
   return <MasterAvatarProvider appearance={p.av} name={p.name}>
-    <MasterPlayer state={state} setState={setState} />
+    <MasterPlayer state={state} setState={setState} {...preparation} />
   </MasterAvatarProvider>;
 }
 
-function MasterPlayer({ state, setState }: {
+function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: EntrancePreparation & {
   state: MasterState; setState: React.Dispatch<React.SetStateAction<MasterState | null>>;
 }) {
   const { restart } = useStore();
@@ -130,6 +132,23 @@ function MasterPlayer({ state, setState }: {
     adaptMobileScene(projectMasterScene(populateSchedule(frame, state.variables, scenes), state.variants, scenes) as Scene, viewportHeight),
   [state.variables, state.variants, viewportHeight]);
   const scene = useMemo(() => layoutScene(raw), [raw, layoutScene]);
+  const homeAvatar = preparingEntrance && scene.id === HOME
+    ? scene.layers.find(layer => layer.motionKey === 'Journey avatar/mini-avatar') : undefined;
+  const renderedScene = useMemo(() => homeAvatar
+    ? { ...scene, layers: scene.layers.filter(layer => layer !== homeAvatar) } : scene, [homeAvatar, scene]);
+  useLayoutEffect(() => {
+    if (!homeAvatar || !scale || !onHomePose) return;
+    let active = true;
+    root.current?.measureInWindow((x, y, w, h) => {
+      if (!active || !w || !h) return;
+      onHomePose({
+        x: x + (size.w - scene.width * scale) / 2 + homeAvatar.x * scale,
+        y: y + homeAvatar.y * scale - scrollY.current,
+        w: homeAvatar.w * scale, h: homeAvatar.h * scale,
+      });
+    });
+    return () => { active = false; };
+  }, [homeAvatar, scale, size.w, size.h, scene.width, onHomePose]);
   const underlays = useMemo(() => state.overlays.length
     ? [state.frameId, ...state.overlays.slice(0, -1)].map(id => layoutScene(scenes[id])) : [],
   [state.frameId, state.overlays, layoutScene]);
@@ -301,9 +320,9 @@ function MasterPlayer({ state, setState }: {
                 <MasterScene scene={underlay} values={displayValues} templates={scenes} scrollOffsets={scrollOffsets} />
               </View>)}
             <MasterTransition sceneKey={sceneKey} sceneName={scene.name} transition={state.lastTransition}
-              width={scene.width} height={scene.height} layers={myChiCardLayers(scene.id, scene.layers)}
+              width={scene.width} height={scene.height} layers={myChiCardLayers(scene.id, renderedScene.layers)}
               reducedMotion={reduced} values={displayValues}>
-              <MasterScene scene={scene} values={displayValues} templates={scenes} scrollRequest={scrollRequest}
+              <MasterScene scene={renderedScene} values={displayValues} templates={scenes} scrollRequest={scrollRequest}
                 renderScrollOverlay={controls} scrollOffsets={scrollOffsets}>
                 {pageClick && <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
                   accessibilityLabel={scene.name} onPress={() => fire(pageClick)} />}

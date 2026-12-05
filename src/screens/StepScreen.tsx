@@ -34,9 +34,8 @@ function Progress() {
             <View
               style={[
                 s.segBar,
-                done && { backgroundColor: C.navy },
-                skipped && s.segSkipped,
-                cur && { backgroundColor: C.yellow, borderWidth: 0 },
+                n < p.step && s.segPassed,
+                cur && s.segCurrent,
               ]}
             />
           </Pressable>
@@ -73,49 +72,50 @@ export default function StepScreen() {
     n === 1 ? <IdentityFields onSubmit={next} /> : n === 2 ? <InterestFields /> : n === 3 ? <AffiliationFields /> : n === 4 ? <ConnectionFields /> : <FunFactField />;
 
   return (
-    <Screen dir={ui.dir} key={n}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={[s.top, { paddingTop: insets.top + 18 }]}>
-          <View style={s.topRow}>
-            <Text style={s.mark} accessibilityLabel={`CHI 2027. Step ${n} of 5, ${STEPS[n - 1]}`}>CHI 2027</Text>
-            {n > 1 && !answered(p, n) && (
-              <Pressable accessibilityRole="button" onPress={next} hitSlop={8} style={s.skip}>
-                <Text style={s.skipText}>Skip</Text>
-              </Pressable>
-            )}
-          </View>
-          <Progress />
+    <KeyboardAvoidingView style={s.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={[s.top, { paddingTop: insets.top + 18 }]}>
+        <View style={s.topRow}>
+          <Text style={s.mark} accessibilityLabel={`CHI 2027. Step ${n} of 5, ${STEPS[n - 1]}`}>CHI 2027</Text>
+          {n > 1 && !answered(p, n) && (
+            <Pressable accessibilityRole="button" onPress={next} hitSlop={8} style={s.skip}>
+              <Text style={s.skipText}>Skip</Text>
+            </Pressable>
+          )}
         </View>
+        <Progress />
+      </View>
+      <Screen dir={ui.dir} key={n}>
         <View style={{ flex: 1 }} {...pan.panHandlers}>
           <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
             <Question>{QUESTIONS[n - 1]}</Question>
             {fields}
           </ScrollView>
         </View>
-        <View style={[s.foot, { paddingBottom: 14 + insets.bottom }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={n === 1 ? 'Back to welcome' : `Back to step ${n - 1}`}
-            onPress={back}
-            style={({ pressed }) => [s.navBack, pressed && { backgroundColor: C.surface }]}
-          >
-            <Icon name="left" size={22} color={C.navy} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={n === 5 ? 'Create my card' : `Next: step ${n + 1}`}
-            onPress={next}
-            style={({ pressed }) => [s.navNext, n === 5 && { backgroundColor: C.yellow }, pressed && { transform: [{ scale: 0.94 }] }]}
-          >
-            <Icon name={n === 5 ? 'check' : 'right'} size={22} color={n === 5 ? C.ink : '#fff'} />
-          </Pressable>
-        </View>
-      </KeyboardAvoidingView>
-    </Screen>
+      </Screen>
+      <View style={[s.foot, { paddingBottom: 14 + insets.bottom }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={n === 1 ? 'Back to welcome' : `Back to step ${n - 1}`}
+          onPress={back}
+          style={({ pressed }) => [s.navBack, pressed && { backgroundColor: C.surface }]}
+        >
+          <Icon name="left" size={22} color={C.navy} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={n === 5 ? 'Create my card' : `Next: step ${n + 1}`}
+          onPress={next}
+          style={({ pressed }) => [s.navNext, n === 5 && { backgroundColor: C.yellow }, pressed && { transform: [{ scale: 0.94 }] }]}
+        >
+          <Icon name={n === 5 ? 'check' : 'right'} size={22} color={n === 5 ? C.ink : '#fff'} />
+        </Pressable>
+      </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: C.bg },
   top: { paddingHorizontal: 22, paddingBottom: 10 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
   mark: { fontFamily: F.extrabold, fontSize: 12, color: C.navy, backgroundColor: C.surface, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, overflow: 'hidden' },
@@ -124,7 +124,8 @@ const s = StyleSheet.create({
   prog: { flexDirection: 'row', gap: 6, marginTop: 8 },
   seg: { flex: 1, height: 24, justifyContent: 'center' },
   segBar: { height: 6, borderRadius: 99, backgroundColor: C.bg2 },
-  segSkipped: { backgroundColor: 'transparent', borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.navy2, height: 7 },
+  segPassed: { backgroundColor: C.navy },
+  segCurrent: { backgroundColor: C.yellow },
   body: { paddingHorizontal: 22, paddingTop: 4, paddingBottom: 24 },
   foot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingTop: 8, backgroundColor: C.bg },
   navBack: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
