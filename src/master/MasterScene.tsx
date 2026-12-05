@@ -3,7 +3,7 @@ import {
   Image, Platform, ScrollView, StyleSheet, Text, View,
   type NativeScrollEvent, type NativeSyntheticEvent, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
-import Svg, { Ellipse, SvgXml } from 'react-native-svg';
+import Svg, { Ellipse, Rect, SvgXml } from 'react-native-svg';
 import { masterAssets } from './assets';
 import { MasterMotionLayer, stableLayerKeys, useMasterMotionRole, useMasterPaint, type LayerTrack } from './MasterTransition';
 import { MasterAvatar } from '../art/MasterAvatar';
@@ -25,7 +25,7 @@ export interface MasterClip extends MasterBounds { radius?: number }
 export interface MasterLayer extends MasterBounds {
   id: string;
   name: string;
-  type: 'text' | 'image' | 'map-pin' | 'rect' | 'ellipse' | 'ref';
+  type: 'text' | 'image' | 'map-pin' | 'day-highlight' | 'rect' | 'ellipse' | 'ref';
   motionKey?: string;
   path?: string;
   contentKey?: string;
@@ -260,6 +260,12 @@ const Leaf = memo(function Leaf({ layer, track, context }: {
   };
   let content: ReactNode;
   switch (layer.type) {
+    case 'day-highlight': {
+      content = <Svg testID="home-selected-day-highlight" width={width} height={layer.h} viewBox="0 0 40 28">
+        <Rect width={40} height={28} rx={14} fill={layer.fill} />
+      </Svg>;
+      break;
+    }
     case 'map-pin': {
       if (!layer.text || !layer.color) return null;
       content = <MapLocationPin number={layer.text} color={layer.color} width={width} height={layer.h} />;

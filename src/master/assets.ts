@@ -66,7 +66,6 @@ export const masterAssets: Record<string, number | { xml: string }> = {
   "a1puc4cickvcjw": require('../../assets/master/a1puc4cickvcjw.png'),
   "a1pxou8w11n0nq4": require('../../assets/master/a1pxou8w11n0nq4.png'),
   "a1q41h67odkj8x": require('../../assets/master/a1q41h67odkj8x.png'),
-  "a1qznprg1t4dwms": require('../../assets/master/a1qznprg1t4dwms.png'),
   "a1sg2eww152euv8": require('../../assets/master/a1sg2eww152euv8.png'),
   "a1ss2e3fwgf1k7": require('../../assets/master/a1ss2e3fwgf1k7.png'),
   "a1sygz6c3edhta": require('../../assets/master/a1sygz6c3edhta.png'),

@@ -16,6 +16,7 @@ interface OwnedNode extends MasterBounds {
 }
 
 export interface MasterHotspot extends OwnedNode {
+  selected?: boolean;
   reactions: readonly FigmaReaction[];
   changeTargets?: Readonly<Record<string, string>>;
 }

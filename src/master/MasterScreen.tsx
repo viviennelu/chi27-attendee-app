@@ -9,11 +9,12 @@ import { MasterAvatarProvider } from '../art/MasterAvatar';
 import { useReducedMotion } from '../components/Screen';
 import { useStore, type Rect } from '../state/store';
 import { MasterScene, type MasterBounds, type MasterSceneData, type MasterScroll, type MasterScrollPosition, type MasterScrollRequest } from './MasterScene';
-import { MasterTransition } from './MasterTransition';
+import { BottomSheetEntrance, MasterTransition } from './MasterTransition';
 import { myChiCardLayers } from './MyChiCard';
 import { FriendProfileContext, useFriendProfile } from './FriendProfileContext';
 import { demoFriend, savedFriendCard, savedFriendCardKey, snapshotFriendCard } from './friendProfile';
 import { prepareFriendScene } from './friendScenes';
+import { populateHomeSchedule } from './homeSchedule';
 import { warmUpcomingPackArt } from './packArtwork';
 import { projectMasterScene } from './projectVariants';
 import { adaptMobileScene } from './mobileLayout';
@@ -29,6 +30,7 @@ type Hotspot = MasterBounds & {
   id: string; name: string; reactions: readonly FigmaReaction[]; scrollId?: string; motionKey?: string;
   clip?: MasterBounds; instancePath?: readonly string[]; changeTargets?: Readonly<Record<string, string>>;
   visible?: boolean; bindings?: { visible?: string }; visibilityBindings?: readonly string[];
+  selected?: boolean;
 };
 type Scene = MasterSceneData & { hotspots: readonly Hotspot[]; reactions: readonly FigmaReaction[] };
 const scenes: Record<string, Scene> = hydrateMasterScenes(require('./generated/scenes.json'));
@@ -137,7 +139,8 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
   const scale = columnWidth / raw.width;
   const viewportHeight = scale > 0 ? size.h / scale : raw.height;
   const layoutScene = useCallback((frame: Scene) => {
-    const populated = populateSchedule(frame, state.variables, scenes);
+    const home = populateHomeSchedule(frame, state.variables, scenes);
+    const populated = populateSchedule(home, state.variables, scenes);
     const projected = projectMasterScene(populated, state.variants, scenes) as Scene;
     return adaptMobileScene(prepareFriendScene(projected, friendName), viewportHeight);
   }, [state.variables, state.variants, viewportHeight, friendName]);
@@ -291,6 +294,8 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
       const b = tapBounds(h);
       if (b.w <= 0 || b.h <= 0) return null;
       return <Pressable key={h.id} testID={'master-action-' + h.id} accessibilityRole="button" accessibilityLabel={h.name}
+        aria-pressed={h.selected}
+        accessibilityState={h.selected === undefined ? undefined : { selected: h.selected }}
         onPress={() => fire(activation, h)} style={{ position: 'absolute', left: b.x, top: b.y, width: b.w, height: b.h }} />;
     });
   }
@@ -312,8 +317,20 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
     if (viewport) scrollRequest = { scrollId: viewport.id, y: Math.max(0,(target?.y ?? viewport.y) - viewport.y),
       x: Math.max(0,(target?.x ?? viewport.x) - viewport.x), animated: !reduced, token: state.scrollRequest.sequence };
   }
-  const componentKey = (scene.instances ?? []).map(i => state.variants[i.id] ?? '').join('|');
-  const sceneKey = scene.id + '/' + componentKey;
+  const sheetTransition = state.lastTransition?.type === 'BOTTOM_SHEET' && underlays.length
+    ? state.lastTransition : null;
+  const sheetBase = sheetTransition ? underlays[underlays.length - 1] : undefined;
+  const stage = sheetBase ?? renderedScene;
+  const componentKey = (stage.instances ?? []).map(i => state.variants[i.id] ?? '').join('|');
+  const stageKey = stage.id + '/' + componentKey;
+  const sheetContent = useMemo(() => sheetTransition ? { ...renderedScene, background: 'transparent' } : renderedScene,
+    [renderedScene, sheetTransition]);
+  const activeContent = <MasterScene scene={sheetContent} values={displayValues} templates={scenes} scrollRequest={scrollRequest}
+    renderScrollOverlay={controls} scrollOffsets={scrollOffsets}>
+    {pageClick && <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
+      accessibilityLabel={scene.name} onPress={() => fire(pageClick)} />}
+    {controls()}
+  </MasterScene>;
   return <MasterReducedMotion.Provider value={reduced}><View style={[s.stage, {
     paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right,
   }]}>
@@ -330,21 +347,23 @@ function MasterPlayer({ state, setState, preparingEntrance, onHomePose }: Entran
             position: 'absolute', width: scene.width, height: scene.height,
             left: (size.w - scene.width) / 2, top: (contentHeight - scene.height) / 2, transform: [{ scale }],
           }}>
-            {underlays.map((underlay, i) =>
+            {underlays.filter(underlay => underlay !== sheetBase).map((underlay, i) =>
               <View key={i + '/' + underlay.id} style={StyleSheet.absoluteFill} pointerEvents="none"
                 accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                 <MasterScene scene={underlay} values={displayValues} templates={scenes} scrollOffsets={scrollOffsets} />
               </View>)}
-            <MasterTransition sceneKey={sceneKey} sceneName={scene.name} transition={state.lastTransition}
-              width={scene.width} height={scene.height} layers={myChiCardLayers(scene.id, renderedScene.layers)}
+            <View style={StyleSheet.absoluteFill} pointerEvents={sheetBase ? 'none' : 'box-none'}
+              accessibilityElementsHidden={!!sheetBase} importantForAccessibility={sheetBase ? 'no-hide-descendants' : 'auto'}>
+            <MasterTransition sceneKey={stageKey} sceneName={stage.name} transition={sheetBase ? null : state.lastTransition}
+              width={stage.width} height={stage.height} layers={myChiCardLayers(stage.id, stage.layers)}
               reducedMotion={reduced} values={displayValues}>
-              <MasterScene scene={renderedScene} values={displayValues} templates={scenes} scrollRequest={scrollRequest}
-                renderScrollOverlay={controls} scrollOffsets={scrollOffsets}>
-                {pageClick && <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
-                  accessibilityLabel={scene.name} onPress={() => fire(pageClick)} />}
-                {controls()}
-              </MasterScene>
+              {sheetBase ? <MasterScene scene={sheetBase} values={displayValues} templates={scenes} scrollOffsets={scrollOffsets} />
+                : activeContent}
             </MasterTransition>
+            </View>
+            {sheetTransition && <BottomSheetEntrance key={scene.id} top={renderedScene.layers[0].y}
+              viewportHeight={viewportHeight} sceneHeight={scene.height} scrim={scene.background ?? 'transparent'}
+              reduced={reduced} transition={sheetTransition}>{activeContent}</BottomSheetEntrance>}
             {timers}
           </View>
         </View>}

@@ -240,6 +240,11 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
         x: 0, y: 632, w: scene.width, h: scene.height - 632, fill: '#F5AE25',
       }, layer] : [layer]);
     }
+    // Legacy entrance frames also contain the selected weekday behind the robot.
+    if (layers.some(layer => layer.asset === 'a1qznprg1t4dwms')) {
+      layers = layers.map(layer => layer.asset === 'a1qznprg1t4dwms'
+        ? { ...layer, type: 'day-highlight', asset: undefined, fill: '#2D4897' } : layer);
+    }
     if (eastMapScenes.has(id)) {
       layers = layers.map(layer => {
         const width = layer.type === 'text' && layer.text ? eastMapLabelWidths[layer.text] : undefined;
@@ -276,16 +281,6 @@ export function hydrateMasterScenes(manifest: PackedMasterManifest): Record<stri
         : layer);
     }
     const hotspots: MasterHotspot[] = scene.hotspots.map(hydrateOwner).map(hotspot => {
-      if (id === '315:57467' && hotspot.id === '315:57667') {
-        return {
-          ...hotspot, name: 'Human–AI Interaction',
-          reactions: hotspot.reactions.map(reaction => ({
-            ...reaction,
-            actions: (reaction.actions ?? (reaction.action ? [reaction.action] : [])).map(action =>
-              action.destinationId === '315:55478' ? { ...action, destinationId: tuesdayEventId } : action),
-          })),
-        };
-      }
       if (!title || !room || !time) return hotspot;
       return {
         ...hotspot,

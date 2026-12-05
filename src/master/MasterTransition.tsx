@@ -7,6 +7,7 @@ import {
   type StyleProp, type ViewStyle,
 } from 'react-native';
 import type { MasterVariables } from './runtime';
+import { bottomSheetTravel } from './bottomSheetMotion';
 
 import {
   isDrawing, opaqueBackdrop, pathName, planSmartPaint, resolveBindings, samePose,
@@ -196,6 +197,43 @@ function useCompositor(frames: Keyframe[] | undefined, transition?: NativeTransi
     return () => animation.cancel();
   }, [frames, transition]);
   return ref;
+}
+
+const scrimFrames = [{ opacity: 0 }, { opacity: 1 }];
+
+/** A single moving plane carries both the artwork and its touch targets. */
+export function BottomSheetEntrance({ top, viewportHeight, sceneHeight, scrim, transition, reduced, children }: {
+  top: number; viewportHeight: number; sceneHeight: number; scrim: string;
+  transition: NativeTransition; reduced: boolean; children: ReactNode;
+}) {
+  const progress = useRef(new Animated.Value(reduced ? 1 : 0)).current;
+  const distance = bottomSheetTravel(top, viewportHeight, sceneHeight);
+  // Browser chrome can resize the viewport during the entrance. Keep the opening
+  // offset while the card's final layout continues to follow the viewport.
+  const [sheetFrames] = useState(() => [{ transform: `translateY(${distance}px)` }, { transform: 'translateY(0px)' }]);
+  const backdropRef = useCompositor(reduced ? undefined : scrimFrames, transition);
+  const cardRef = useCompositor(reduced ? undefined : sheetFrames, transition);
+  useLayoutEffect(() => {
+    if (webCompositor || reduced) { progress.setValue(1); return; }
+    const move = Animated.timing(progress, {
+      toValue: 1, duration: (transition.duration ?? 0) * 1000,
+      easing: transitionEasing(transition), useNativeDriver: Platform.OS !== 'web', isInteraction: false,
+    });
+    move.start();
+    return () => move.stop();
+  }, [progress, reduced, transition]);
+  return <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
+    <Animated.View testID="event-sheet-scrim" ref={backdropRef} pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { backgroundColor: scrim, opacity: webCompositor || reduced ? 1 : progress }]} />
+    <Animated.View testID="event-sheet-panel" ref={cardRef} pointerEvents="box-none" style={{
+      position: 'absolute', top, bottom: 0, left: 0, right: 0,
+      transform: webCompositor || reduced ? undefined : [{ translateY: between(progress, distance, 0) }],
+    }}>
+      <View pointerEvents="box-none" style={{ position: 'absolute', top: -top, height: sceneHeight, left: 0, right: 0 }}>
+        {children}
+      </View>
+    </Animated.View>
+  </View>;
 }
 
 export function MasterMotionLayer({ layer, style, children, pointerEvents = 'none', track }: MasterMotionLayerProps) {
