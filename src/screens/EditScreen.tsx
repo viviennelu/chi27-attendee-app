@@ -54,6 +54,7 @@ export default function EditScreen() {
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.repeat && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
+        event.stopPropagation();
         cancelEdit();
       }
     };
