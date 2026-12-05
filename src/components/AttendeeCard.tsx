@@ -22,16 +22,18 @@ type Props = {
   p: Profile;
   /** Hide the robot (used while it flies out during the handoff). */
   hideRobot?: boolean;
+  /** The scrollable sharing view has room for every selected tag. */
+  showAllTags?: boolean;
 };
 
 /** The collectible attendee card generated from the onboarding answers. */
-const AttendeeCard = forwardRef<ViewInstance, Props>(function AttendeeCard({ p, hideRobot }, robotRef) {
+const AttendeeCard = forwardRef<ViewInstance, Props>(function AttendeeCard({ p, hideRobot, showAllTags }, robotRef) {
   const fill = cardFill(cardColor(p));
   const pro = pronText(p);
   const aff = affText(p);
   const att = attendText(p);
   const tags = tagList(p);
-  const shown = tags.slice(0, 6);
+  const shown = showAllTags ? tags : tags.slice(0, 6);
   const rest = tags.length - shown.length;
   return (
     <View style={s.card} accessibilityLabel={`Attendee card for ${p.name || 'you'}`}>

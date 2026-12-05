@@ -6,149 +6,20 @@ import {
   AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View,
   type StyleProp, type ViewStyle,
 } from 'react-native';
-import type { FigmaTransition, MasterVariables } from './runtime';
+import type { MasterVariables } from './runtime';
 
-/** Coordinates refer to the unscaled Figma frame. The stage scales the entire result once. */
-export interface MotionLayer {
-  id: string;
-  name: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  type?: string;
-  motionKey?: string;
-  matchKey?: string;
-  path?: string;
-  rotation?: number;
-  rotateX?: number;
-  rotateY?: number;
-  rotateZ?: number;
-  translateZ?: number;
-  perspective?: number;
-  backfaceVisible?: boolean;
-  opacity?: number;
-  visible?: boolean;
-  bindings?: { visible?: string; text?: string; width?: string };
-  visibilityBindings?: readonly string[];
-  widthScale?: number;
-  asset?: unknown;
-  ref?: string;
-  text?: string;
-  color?: unknown;
-  fill?: unknown;
-  stroke?: unknown;
-  font?: string;
-  fontSize?: number;
-  fontWeight?: string | number;
-  strokeWidth?: number;
-  radius?: number;
-  contentKey?: string;
-}
-
-type MotionRole = 'static' | 'incoming' | 'outgoing';
-type NativeTransition = Omit<FigmaTransition, 'easing'> & {
-  matchLayers?: boolean;
-  easing?: {
-    type: string;
-    easingFunctionCubicBezier?: { x1: number; y1: number; x2: number; y2: number };
-    easingFunctionSpring?: { mass: number; stiffness: number; damping: number; initialVelocity: number };
-  };
-};
+import {
+  isDrawing, opaqueBackdrop, pathName, planSmartPaint, resolveBindings, samePose,
+  type LayerTrack, type MotionContextValue, type MotionLayer, type MotionRole, type NativeTransition, type PaintPlan, type Pair,
+} from './masterMotionPlan';
+export { stableLayerKeys, matchMotionLayers, planSmartPaint, type MotionLayer, type LayerTrack } from './masterMotionPlan';
 
 const emptyLayers: readonly MotionLayer[] = [];
-const isVisible = (l: MotionLayer) => l.visible !== false;
-const pathName = (l: MotionLayer) => l.motionKey || l.matchKey || l.path || l.name;
-const normalizedPath = (l: MotionLayer) => pathName(l).replace(/turntable|drawing card/gi, 'print stage');
-const isDrawing = (l: MotionLayer) => /turntable|drawing card/i.test(pathName(l) + '/' + l.name);
-
-function contentIdentity(layer: MotionLayer) {
-  return layer.contentKey ?? JSON.stringify([
-    layer.type, layer.ref, layer.asset, layer.text, layer.fill, layer.color, layer.stroke,
-    layer.font, layer.fontSize, layer.fontWeight, layer.strokeWidth, layer.radius,
-  ]);
-}
-
-function resolveBindings(layers: readonly MotionLayer[], values?: MasterVariables): readonly MotionLayer[] {
-  if (!values) return layers;
-  return layers.map(layer => {
-    if (!layer.bindings && !layer.visibilityBindings) return layer;
-    const bound = layer.bindings;
-    const visible = bound?.visible ? values[bound.visible] : undefined;
-    const width = bound?.width ? values[bound.width] : undefined;
-    const text = bound?.text ? values[bound.text] : undefined;
-    return {
-      ...layer,
-      visible: (visible === undefined ? layer.visible !== false : Boolean(visible))
-        && !layer.visibilityBindings?.some(id => values[id] === false || values[id] === 0),
-      w: typeof width === 'number' && Number.isFinite(width) ? Math.max(0, width * (layer.widthScale ?? 1)) : layer.w,
-      text: text !== undefined && typeof text !== 'object' ? String(text) : layer.text,
-    };
-  });
-}
-
-interface Pair {
-  from: MotionLayer;
-  to: MotionLayer;
-  sameArt: boolean;
-}
-interface Matches {
-  incoming: Map<string, Pair>;
-  outgoing: Map<string, Pair>;
-}
-
-/** Repeated siblings are paired in paint order. The secondary name match must be unambiguous. */
-export function matchMotionLayers(from: readonly MotionLayer[], to: readonly MotionLayer[]): Matches {
-  const incoming = new Map<string, Pair>();
-  const outgoing = new Map<string, Pair>();
-  const older = from.filter(isVisible);
-  const newer = to.filter(isVisible);
-  const link = (a: MotionLayer, b: MotionLayer) => {
-    const pair = { from: a, to: b, sameArt: contentIdentity(a) === contentIdentity(b) };
-    incoming.set(b.id, pair);
-    outgoing.set(a.id, pair);
-  };
-  const buckets = new Map<string, MotionLayer[]>();
-  for (const layer of older) {
-    const key = normalizedPath(layer);
-    const queue = buckets.get(key);
-    if (queue) queue.push(layer);
-    else buckets.set(key, [layer]);
-  }
-  for (const layer of newer) {
-    const other = buckets.get(normalizedPath(layer))?.shift();
-    if (other) link(other, layer);
-  }
-  const oldNames = new Map<string, MotionLayer[]>();
-  const newNames = new Map<string, MotionLayer[]>();
-  function add(map: Map<string, MotionLayer[]>, layer: MotionLayer) {
-    const key = layer.name.replace(/^(turntable|drawing card)$/i, 'print stage') + '/' + (layer.type ?? '');
-    const bucket = map.get(key);
-    if (bucket) bucket.push(layer);
-    else map.set(key, [layer]);
-  }
-  for (const l of older) if (!outgoing.has(l.id)) add(oldNames, l);
-  for (const l of newer) if (!incoming.has(l.id)) add(newNames, l);
-  for (const [key, bucket] of newNames) {
-    const source = oldNames.get(key);
-    if (bucket.length === 1 && source?.length === 1) link(source[0], bucket[0]);
-  }
-  return { incoming, outgoing };
-}
-
-type MotionContextValue = {
-  role: Exclude<MotionRole, 'static'>;
-  progress: Animated.Value;
-  matches: Matches;
-  lastSwipe: boolean;
-};
-const MotionContext = createContext<MotionContextValue | null>(null);
+const PaintContext = createContext<PaintPlan | null>(null);
+export const useMasterPaint = () => useContext(PaintContext);
+const ScreenRole = createContext<MotionRole>('static');
+export const useMasterMotionRole = () => useContext(ScreenRole);
 type AnimatedViewStyle = React.ComponentProps<typeof Animated.View>['style'];
-
-/** The outgoing smart-animation stage must have a transparent root background. */
-export function useMasterMotionRole(): MotionRole {
-  return useContext(MotionContext)?.role ?? 'static';
-}
 
 const between = (progress: Animated.Value, a: number, b: number, clamp = false) =>
   Math.abs(a - b) < 0.00001 ? b : progress.interpolate({
@@ -190,13 +61,6 @@ function staticPose(layer: MotionLayer): AnimatedViewStyle | undefined {
       { rotateX: `${layer.rotateX ?? 0}deg` },
     ],
   };
-}
-
-function samePose(a: MotionLayer, b: MotionLayer) {
-  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h &&
-    (a.opacity ?? 1) === (b.opacity ?? 1) && (a.rotation ?? 0) === (b.rotation ?? 0) &&
-    a.rotateX === b.rotateX && a.rotateY === b.rotateY && a.rotateZ === b.rotateZ &&
-    a.translateZ === b.translateZ && a.perspective === b.perspective && a.backfaceVisible === b.backfaceVisible;
 }
 
 // Some native renderers only cull the back of a planar view at rest. Hide the
@@ -244,7 +108,7 @@ function layerStyle(
     }
     return [
       staticPose(layer),
-      { opacity: faceOpacity(progress, layer, layer, entering ? 0 : baseOpacity, entering ? baseOpacity : 0) },
+      { opacity: faceOpacity(progress, layer, layer, entering && !opaqueBackdrop(layer) ? 0 : baseOpacity, entering ? baseOpacity : 0) },
     ];
   }
   if (!entering && pair.sameArt) return null;
@@ -258,7 +122,7 @@ function layerStyle(
   const aScale = depthScale(from), bScale = depthScale(to);
   return {
     backfaceVisibility: base.backfaceVisible === false ? 'hidden' : undefined,
-    opacity: faceOpacity(progress, from, to, entering && !pair.sameArt ? 0 : (from.opacity ?? 1), entering ? (to.opacity ?? 1) : 0),
+    opacity: faceOpacity(progress, from, to, entering && !pair.sameArt && !opaqueBackdrop(to) ? 0 : (from.opacity ?? 1), entering ? (to.opacity ?? 1) : 0),
     transform: [
       { translateX: between(progress, cx(from) - cx(base), cx(to) - cx(base)) },
       { translateY: between(progress, cy(from) - cy(base), cy(to) - cy(base)) },
@@ -277,20 +141,72 @@ function layerStyle(
 
 export interface MasterMotionLayerProps {
   layer: MotionLayer;
-  index?: number;
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
   pointerEvents?: 'none' | 'auto' | 'box-none' | 'box-only';
-  participates?: boolean;
+  track?: LayerTrack;
 }
 
-export function MasterMotionLayer({ layer, style, children, pointerEvents = 'none', participates = true }: MasterMotionLayerProps) {
-  const transitionContext = useContext(MotionContext);
-  const context = participates ? transitionContext : null;
-  const pair = context?.matches[context.role].get(layer.id);
-  const motion = useMemo(() => context ? layerStyle(context, layer, pair) : staticPose(layer), [context, layer, pair]);
+const webCompositor = Platform.OS === 'web' && typeof Element !== 'undefined' &&
+  typeof Element.prototype.animate === 'function';
+
+function cssEasing(t: NativeTransition) {
+  const e = t.easing, bezier = e?.easingFunctionCubicBezier;
+  if (bezier) return `cubic-bezier(${bezier.x1},${bezier.y1},${bezier.x2},${bezier.y2})`;
+  if (e?.easingFunctionSpring || ['GENTLE','QUICK','BOUNCY','SLOW'].includes(e?.type ?? '')) {
+    const curve = transitionEasing(t);
+    const stops = Array.from({ length: 25 }, (_, i) => Number(curve(i / 24).toFixed(4))).join(',');
+    if (typeof CSS !== 'undefined' && CSS.supports('animation-timing-function', 'linear(0, 1)')) return 'linear(' + stops + ')';
+  }
+  switch (e?.type) {
+    case 'LINEAR': return 'linear';
+    case 'EASE_IN': return 'ease-in';
+    case 'EASE_OUT': return 'ease-out';
+    case 'EASE_IN_BACK': return 'cubic-bezier(.6,-.28,.735,.045)';
+    case 'EASE_OUT_BACK': return 'cubic-bezier(.175,.885,.32,1.275)';
+    case 'EASE_IN_AND_OUT_BACK': return 'cubic-bezier(.68,-.55,.265,1.55)';
+    default: return 'ease-in-out';
+  }
+}
+
+function webLayerFrames(layer: MotionLayer, track: LayerTrack): Keyframe[] {
+  const entering = track.context.role === 'incoming';
+  const a = track.pair?.from ?? layer, b = track.pair?.to ?? layer;
+  const base = entering ? b : a, pose = hasPose(a) || hasPose(b);
+  const result = [a, b].map((p, i) => {
+    const dx = p.x + p.w / 2 - base.x - base.w / 2, dy = p.y + p.h / 2 - base.y - base.h / 2;
+    const scale = depthScale(p);
+    const rot = (v?: number, w?: number) => (v ?? 0) + (i ? angleTravel(v, w) : 0);
+    let transform = `translate(${dx}px,${dy}px) rotate(${rot(a.rotation,b.rotation)}deg) scale(${scale * Math.max(.001,p.w) / Math.max(.001,base.w)},${scale * Math.max(.001,p.h) / Math.max(.001,base.h)})`;
+    if (pose) transform += ` perspective(${cameraDistance(p)}px) rotateZ(${rot(a.rotateZ,b.rotateZ)}deg) rotateY(${rot(a.rotateY,b.rotateY)}deg) rotateX(${rot(a.rotateX,b.rotateX)}deg)`;
+    const opacity = entering && i === 0 && !track.pair?.sameArt && !opaqueBackdrop(b) ? 0 : !entering && i === 1 ? 0 : p.opacity ?? 1;
+    return { transform, opacity };
+  });
+  return result;
+}
+
+function useCompositor(frames: Keyframe[] | undefined, transition?: NativeTransition) {
+  const ref = useRef<React.ComponentRef<typeof View>>(null);
+  useLayoutEffect(() => {
+    const element = ref.current as unknown as HTMLElement | null;
+    if (!webCompositor || !element || !frames || !transition) return;
+    const animation = element.animate(frames, {
+      duration: Math.max(1, Math.round((transition.duration ?? 0) * 1000)), easing: cssEasing(transition), fill: 'both',
+    });
+    return () => animation.cancel();
+  }, [frames, transition]);
+  return ref;
+}
+
+export function MasterMotionLayer({ layer, style, children, pointerEvents = 'none', track }: MasterMotionLayerProps) {
+  const motion = useMemo(() => !webCompositor && track ? layerStyle(track.context, layer, track.pair) : staticPose(layer), [track, layer]);
+  const frames = useMemo(() => webCompositor && track && !(track.pair?.sameArt && samePose(track.pair.from, track.pair.to))
+    ? webLayerFrames(layer, track) : undefined, [track, layer]);
+  const ref = useCompositor(frames, track?.context.transition);
   if (motion === null) return null;
-  return <Animated.View pointerEvents={pointerEvents} style={[style, motion]}>{children}</Animated.View>;
+  if (webCompositor) return <View ref={ref} pointerEvents={pointerEvents}
+    style={[style, motion as StyleProp<ViewStyle>]}>{children}</View>;
+  return <Animated.View ref={ref} pointerEvents={pointerEvents} style={[style, motion]}>{children}</Animated.View>;
 }
 
 /** Figma supplies seconds and bezier control points, including optional spring parameters. */
@@ -346,6 +262,7 @@ interface Snapshot {
 interface Entry {
   key: string;
   sequence: number;
+  plane: number;
   from?: Snapshot;
   transition?: NativeTransition;
   progress: Animated.Value;
@@ -368,6 +285,35 @@ function screenMotion(
     : type.endsWith('_IN') ? (entering ? 1 : otherAmount) : (entering ? otherAmount : 1);
   const offset = entering ? between(progress, -distance * amount, 0) : between(progress, 0, distance * amount);
   return { transform: [vertical ? { translateY: offset } : { translateX: offset }] };
+}
+
+function ScreenPlane({ children, outgoing = false, front = false, transition, progress, width, height }: {
+  children: ReactNode; outgoing?: boolean; front?: boolean; transition?: NativeTransition;
+  progress: Animated.Value; width: number; height: number;
+}) {
+  const entering = !outgoing;
+  const style = useMemo(() => transition && !webCompositor
+    ? screenMotion(transition, progress, entering, width, height) : undefined,
+  [transition, progress, entering, width, height]);
+  const frames = useMemo(() => {
+    if (!webCompositor || !transition) return undefined;
+    const { type, direction } = transition;
+    if (!['MOVE_IN', 'MOVE_OUT', 'PUSH', 'SLIDE_IN', 'SLIDE_OUT'].includes(type)) {
+      return entering ? undefined : [{ opacity: 1 }, { opacity: 0 }];
+    }
+    const vertical = direction === 'TOP' || direction === 'BOTTOM';
+    const sign = direction === 'RIGHT' || direction === 'BOTTOM' ? 1 : -1;
+    const secondary = type.startsWith('SLIDE') ? .3 : 0;
+    const factor = type === 'PUSH' ? 1 : type.endsWith('_IN') ? (entering ? 1 : secondary) : (entering ? secondary : 1);
+    const d = sign * (vertical ? height : width) * factor;
+    return (entering ? [-d, 0] : [0, d]).map(v => ({ transform: `translate${vertical ? 'Y' : 'X'}(${v}px)` }));
+  }, [transition, entering, width, height]);
+  const ref = useCompositor(frames, transition);
+  return <Animated.View ref={ref} pointerEvents={outgoing ? 'none' : 'box-none'} accessible={false}
+    accessibilityElementsHidden={outgoing} importantForAccessibility={outgoing ? 'no-hide-descendants' : 'auto'}
+    style={[StyleSheet.absoluteFill, front && styles.front, style]}>
+    <ScreenRole.Provider value={outgoing ? 'outgoing' : 'static'}>{children}</ScreenRole.Provider>
+  </Animated.View>;
 }
 
 export interface MasterTransitionProps {
@@ -401,14 +347,16 @@ export function MasterTransition({
   const settled = useRef(onSettled);
   const notified = useRef(-1);
   const [entry, setEntry] = useState<Entry>(() => ({
-    key: sceneKey, sequence: 0, progress: new Animated.Value(1),
+    key: sceneKey, sequence: 0, plane: 0, progress: new Animated.Value(1),
   }));
   // Install both endpoints before painting the destination. A navigation during a transition
   // discards its old outgoing snapshot and cancels its completion callback in the effect below.
   if (entry.key !== sceneKey) {
     const plays = !!transition && transition.type !== 'INSTANT' && (transition.duration ?? 0) > 0 && !reduce;
+    const needsTwoPlanes = plays && (transition.type !== 'SMART_ANIMATE' || !current.current.layers.length || !layers.length);
     setEntry({
       key: sceneKey, sequence: entry.sequence + 1, from: plays ? current.current : undefined,
+      plane: needsTwoPlanes ? 1 - entry.plane : entry.plane,
       transition: plays ? transition : undefined, progress: new Animated.Value(plays ? 0 : 1),
     });
   }
@@ -427,6 +375,12 @@ export function MasterTransition({
     }
     const complete = () => setEntry(old => old === entry ? { ...entry, from: undefined, transition: undefined } : old);
     if (reduce) { complete(); return; }
+    if (webCompositor) {
+      // The compositing thread advances transforms even when the JS thread is busy.
+      // React only installs the starting pose and removes retained artwork at the end.
+      const timeout = setTimeout(complete, Math.round((entry.transition.duration ?? 0) * 1000));
+      return () => clearTimeout(timeout);
+    }
     let live = true;
     const animation = Animated.timing(entry.progress, {
       toValue: 1,
@@ -441,36 +395,19 @@ export function MasterTransition({
 
   const from = entry.from, t = entry.transition;
   const smart = t?.type === 'SMART_ANIMATE' && !!from?.layers.length && !!layers.length;
-  const matches = useMemo(() => smart && from ? matchMotionLayers(from.layers, layers) : undefined, [smart, from, layers]);
   const lastSwipe = /finish from artwork|finish from card back/i.test(sceneName ?? '')
     || /(?:328:22553|328:22615|270:10794|323:12033)(?:$|[^0-9])/.test(sceneKey);
-  const contexts = useMemo(() => matches ? {
-    incoming: { role: 'incoming' as const, matches, progress: entry.progress, lastSwipe },
-    outgoing: { role: 'outgoing' as const, matches, progress: entry.progress, lastSwipe },
-  } : undefined, [matches, entry.progress, lastSwipe]);
-  const [size, setSize] = useState({ width, height });
-  const incomingMotion = from && t && !smart ? screenMotion(t, entry.progress, true, size.width, size.height) : undefined;
-  const outgoingMotion = from && t && !smart ? screenMotion(t, entry.progress, false, size.width, size.height) : undefined;
+  const paint = useMemo(() => smart && from && t ? planSmartPaint(from.layers, layers, entry.progress, t, lastSwipe) : null,
+    [smart, from, layers, entry.progress, t, lastSwipe]);
   const incomingOnTop = t?.type === 'MOVE_IN' || t?.type === 'SLIDE_IN';
-  // Figma CHANGE_TO inside a gallery only changes the little foil surface or the card.
-  // Keep the current screen mounted across these swaps, including its images and scroll offset.
-  const incomingFrameKey = sceneKey.split('/')[0];
-  const fromFrame = from?.key.split('/')[0];
-  const outgoingFrameKey = fromFrame === incomingFrameKey ? 'motion-source/' + from?.key : fromFrame;
   return (
-    <View style={[styles.stage, style]} onLayout={event => {
-      const { width: w, height: h } = event.nativeEvent.layout;
-      if (w > 0 && h > 0) setSize(old => old.width === w && old.height === h ? old : { width: w, height: h });
-    }}>
-      <Animated.View key={incomingFrameKey} style={[StyleSheet.absoluteFill, incomingOnTop && styles.front, incomingMotion]}>
-        <MotionContext.Provider value={contexts?.incoming ?? null}>{children}</MotionContext.Provider>
-      </Animated.View>
-      {from && (
-        <Animated.View key={outgoingFrameKey} pointerEvents="none" accessible={false} accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, outgoingMotion]}>
-          <MotionContext.Provider value={contexts?.outgoing ?? null}>{from.children}</MotionContext.Provider>
-        </Animated.View>
-      )}
+    <View style={[styles.stage, style]}>
+      <ScreenPlane key={entry.plane} progress={entry.progress} transition={smart ? undefined : t} width={width} height={height} front={incomingOnTop}>
+        <PaintContext.Provider value={paint}>{children}</PaintContext.Provider>
+      </ScreenPlane>
+      {from && !smart && <ScreenPlane key={1 - entry.plane} outgoing progress={entry.progress} transition={t} width={width} height={height}>
+        <PaintContext.Provider value={null}>{from.children}</PaintContext.Provider>
+      </ScreenPlane>}
     </View>
   );
 }

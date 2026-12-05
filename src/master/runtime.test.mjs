@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { restoreMasterVariables } from './demoWallet.ts';
 import { projectMasterScene } from './projectVariants.ts';
 import { hydrateMasterScenes } from './sceneManifest.ts';
 import {
@@ -15,11 +16,11 @@ const expression = (resolvedType, expressionFunction, ...expressionArguments) =>
 });
 const node = (navigation, destinationId) => ({ type: 'NODE', navigation, destinationId });
 const set = (variableId, variableValue) => ({ type: 'SET_VARIABLE', variableId, variableValue });
+const readMasterData = file => JSON.parse(readFileSync(new URL('./generated/' + file, import.meta.url), 'utf8'));
 
 test('the exported attendee journey credits check-in once, opens two prepaid packs and collects their copies', () => {
-  const read = file => JSON.parse(readFileSync(new URL('./generated/' + file, import.meta.url), 'utf8'));
-  const scenes = hydrateMasterScenes(read('scenes.json'));
-  const defaults = read('variables.json');
+  const scenes = hydrateMasterScenes(readMasterData('scenes.json'));
+  const defaults = restoreMasterVariables(readMasterData('variables.json'));
   let state = createMasterState('315:58115', defaults);
   const valueOf = id => state.variables['VariableID:' + id];
   const viewport = () => projectMasterScene(scenes[activeMasterFrame(state)], state.variants, scenes);
@@ -47,6 +48,7 @@ test('the exported attendee journey credits check-in once, opens two prepaid pac
   const wallet = () => valueOf('328:12215');
   automaticUntil('315:44860');
   const openingBalance = wallet();
+  assert.equal(openingBalance, 750);
   fire(null, 'ON_DRAG');
   automaticUntil('315:45185');
   fire('Venue overview eye toggle');
@@ -113,6 +115,57 @@ test('the exported attendee journey credits check-in once, opens two prepaid pac
     fire('Done');
     if (attempt === 0) fire('Add more friends');
   }
+});
+
+test('fresh and migrated demo wallets can buy two packs for 700 and carry their remaining entitlement', () => {
+  const scenes = hydrateMasterScenes(readMasterData('scenes.json'));
+  const defaults = readMasterData('variables.json');
+  const wallet = 'VariableID:328:12215', rail = 'VariableID:335:9524', prepaid = 'VariableID:334:9465';
+  const funded = restoreMasterVariables(defaults);
+  const restored = restoreMasterVariables(defaults, { ...defaults, [wallet]: 2500 });
+  assert.deepEqual(funded, restored);
+  assert.equal(funded[wallet], 750);
+  assert.equal(funded[rail], 135);
+  const offer = scenes['335:9526'];
+  for (const tier of [1, 2, 3]) {
+    const control = offer.hotspots.find(h => h.name === 'Bundle choice · ' + tier);
+    const label = offer.layers.find(l => l.motionKey === control.name + '/Affordable state/Select');
+    assert.equal(funded[control.bindings.visible], tier <= 2);
+    assert.equal(funded[label.bindings.visible], tier <= 2);
+  }
+  function buyTwo(variables) {
+    let state = createMasterState(offer.id, variables);
+    for (const [id, name] of [[offer.id, 'Bundle choice · 2'], ['328:15714', 'Pack interaction'], ['328:16127', null]]) {
+      assert.equal(activeMasterFrame(state), id);
+      const owner = name ? scenes[id].hotspots.find(h => h.name === name) : scenes[id];
+      const interaction = owner.reactions.find(r => r.trigger.type === (name ? 'ON_CLICK' : 'AFTER_TIMEOUT'));
+      state = applyMasterActions(state, interaction.actions, owner);
+    }
+    return state.variables;
+  }
+  for (const initial of [funded, restored]) {
+    const paid = buyTwo(initial);
+    assert.equal(paid[wallet], 50);
+    assert.ok(Math.abs(paid[rail] - 6) < .0001);
+    assert.equal(paid[prepaid], 1);
+    assert.equal(restoreMasterVariables(defaults, paid)[wallet], 50);
+  }
+  // An old install actually spent 700 from its 2,500 grant and still has an unopened pack.
+  const oldPurchase = buyTwo({ ...defaults, [wallet]: 2500 });
+  const migrated = restoreMasterVariables(defaults, oldPurchase);
+  assert.equal(migrated[wallet], 50);
+  assert.equal(migrated[prepaid], oldPurchase[prepaid]);
+  assert.equal(migrated['VariableID:236:3243'], oldPurchase['VariableID:236:3243']);
+  const oldEarned = { ...oldPurchase, [wallet]: 1850, 'VariableID:328:12216': 90, 'VariableID:328:12223': true };
+  const earned = restoreMasterVariables(defaults, oldEarned);
+  assert.equal(earned[wallet], 100);
+  assert.equal(earned['VariableID:328:12216'], 90);
+  assert.equal(earned['VariableID:328:12223'], true);
+  assert.deepEqual(restoreMasterVariables(defaults, earned), earned);
+  const exhausted = restoreMasterVariables(defaults, { ...oldPurchase, [wallet]: 1000 });
+  assert.equal(exhausted[wallet], 0);
+  assert.equal(exhausted[rail], 0.01);
+  assert.equal(exhausted[prepaid], 1);
 });
 
 test('a confirmed pack changes the balance once, evaluates labels in order, and rejects stale taps', () => {

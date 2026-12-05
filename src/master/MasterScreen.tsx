@@ -5,12 +5,17 @@ import {
   type LayoutChangeEvent, type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MasterAvatarProvider } from '../art/MasterAvatar';
 import { useReducedMotion } from '../components/Screen';
 import { useStore } from '../state/store';
 import { MasterScene, type MasterBounds, type MasterSceneData, type MasterScroll, type MasterScrollPosition, type MasterScrollRequest } from './MasterScene';
 import { MasterTransition } from './MasterTransition';
+import { myChiCardLayers } from './MyChiCard';
+import { warmUpcomingPackArt } from './packArtwork';
 import { projectMasterScene } from './projectVariants';
 import { hydrateMasterScenes } from './sceneManifest';
+import { restoreMasterVariables } from './demoWallet';
+import { isDecorativeTimer, MasterReducedMotion } from './DecorativeMotion';
 import {
   activeMasterFrame, applyMasterActions, backMasterState, createMasterState, matchesTrigger, reactionActions,
   timerDelayMs, transitionDurationMs, type FigmaReaction, type MasterInput, type MasterState, type MasterVariables,
@@ -68,10 +73,10 @@ export default function MasterScreen() {
   useEffect(() => {
     let mounted = true;
     async function restore() {
-      let variables = defaults;
+      let variables = restoreMasterVariables(defaults);
       try {
         const raw = await AsyncStorage.getItem(storageKey);
-        if (raw) variables = { ...defaults, ...JSON.parse(raw) };
+        if (raw) variables = restoreMasterVariables(defaults, JSON.parse(raw));
       } catch { /* Invalid local data starts a new conference wallet. */ }
       if (mounted) setState(createMasterState(enterAtWelcome.current ? WELCOME : HOME, variables));
     }
@@ -86,7 +91,9 @@ export default function MasterScreen() {
     writes.current = writes.current.then(() => AsyncStorage.setItem(storageKey, encoded)).catch(noop);
   }, [state?.variables, storageKey]);
   if (!state) return <View style={s.stage} />;
-  return <MasterPlayer state={state} setState={setState} />;
+  return <MasterAvatarProvider appearance={p.av} name={p.name}>
+    <MasterPlayer state={state} setState={setState} />
+  </MasterAvatarProvider>;
 }
 
 function MasterPlayer({ state, setState }: {
@@ -105,6 +112,7 @@ function MasterPlayer({ state, setState }: {
   }, []);
   const raw = scenes[activeMasterFrame(state)];
   const scene = useMemo(() => projectMasterScene(raw, state.variants, scenes) as Scene, [raw, state.variants]);
+  useEffect(() => { warmUpcomingPackArt(scene.id, scenes); }, [scene.id]);
   const taps = useMemo(() => scene.hotspots.filter(h => visible(h, state.variables)), [scene, state.variables]);
   const scale = Math.min(size.w / scene.width, size.h / scene.height);
   const version = state.navigationVersion;
@@ -195,8 +203,7 @@ function MasterPlayer({ state, setState }: {
     owner.reactions.flatMap((reaction, i) => {
       const delay = timerDelayMs(reaction.trigger);
       if (delay === null) return [];
-      if (reduced && owner.source && /journey avatar|looping texture/i.test(owner.source.name)
-        && reactionActions(reaction).every(action => action.navigation === 'CHANGE_TO')) return [];
+      if (isDecorativeTimer(reaction)) return [];
       const key = [version, owner.id, i, JSON.stringify(reactionActions(reaction))].join('/');
       return <ReactionTimer key={key} delay={entryDelay + delay} fire={() => fire(reaction, owner.source)} />;
     }));
@@ -209,7 +216,7 @@ function MasterPlayer({ state, setState }: {
   }
   const componentKey = (scene.instances ?? []).map(i => state.variants[i.id] ?? '').join('|');
   const sceneKey = scene.id + '/' + componentKey;
-  return <View style={[s.stage, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+  return <MasterReducedMotion.Provider value={reduced}><View style={[s.stage, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
     <View ref={root} testID={'master-screen-' + scene.id} style={s.stage} onLayout={onLayout} {...pan.panHandlers}>
       {scale > 0 && <View style={{ position: 'absolute', width: scene.width, height: scene.height,
         left: (size.w - scene.width) / 2, top: (size.h - scene.height) / 2, transform: [{ scale }] }}>
@@ -218,7 +225,7 @@ function MasterPlayer({ state, setState }: {
             <MasterScene scene={projectMasterScene(scenes[id], state.variants, scenes)} values={state.variables} templates={scenes} scrollOffsets={scrollOffsets} />
           </View>)}
         <MasterTransition sceneKey={sceneKey} sceneName={scene.name} transition={state.lastTransition}
-          width={scene.width} height={scene.height} layers={scene.layers} reducedMotion={reduced} values={state.variables}>
+          width={scene.width} height={scene.height} layers={myChiCardLayers(scene.id, scene.layers)} reducedMotion={reduced} values={state.variables}>
           <MasterScene scene={scene} values={state.variables} templates={scenes} scrollRequest={scrollRequest}
             renderScrollOverlay={controls} scrollOffsets={scrollOffsets}>
             {pageClick && <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
@@ -229,7 +236,7 @@ function MasterPlayer({ state, setState }: {
         {timers}
       </View>}
     </View>
-  </View>;
+  </View></MasterReducedMotion.Provider>;
 }
 
 const s = StyleSheet.create({ stage: { flex: 1, backgroundColor: '#fff', overflow: 'hidden' } });

@@ -20,11 +20,13 @@ type Props = {
   accessory: Accessory;
   name?: string;
   width: number;
+  height?: number;
+  cropped?: boolean;
   shadow?: boolean;
 };
 
 /** The team's robot mascot, customisable by body colour and accessory, with initials on the chest. */
-export default function Robot({ color, accessory, name = '', width, shadow = true }: Props) {
+export default function Robot({ color, accessory, name = '', width, height = width * ROBOT_RATIO, cropped = false, shadow = true }: Props) {
   const b = BODY[color] ?? BODY.navy;
   const light = color === 'yellow' || color === 'pink' || color === 'mint' || color === 'lilac';
   const ini = initials(name);
@@ -33,8 +35,9 @@ export default function Robot({ color, accessory, name = '', width, shadow = tru
   return (
     <Svg
       width={width}
-      height={width * ROBOT_RATIO}
-      viewBox="0 0 172 243"
+      height={height}
+      viewBox={cropped ? '33.87 10.19 104.27 228.53' : '0 0 172 243'}
+      preserveAspectRatio="none"
       accessibilityRole="image"
       accessibilityLabel={`Robot avatar${ini ? ' with initials ' + ini : ''}`}
     >

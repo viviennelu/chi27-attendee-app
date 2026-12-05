@@ -1,11 +1,15 @@
-import React, { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Image, Platform, ScrollView, StyleSheet, Text, View,
   type NativeScrollEvent, type NativeSyntheticEvent, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import Svg, { Ellipse, SvgXml } from 'react-native-svg';
 import { masterAssets } from './assets';
-import { MasterMotionLayer, useMasterMotionRole } from './MasterTransition';
+import { MasterMotionLayer, stableLayerKeys, useMasterMotionRole, useMasterPaint, type LayerTrack } from './MasterTransition';
+import { MasterAvatar } from '../art/MasterAvatar';
+import { isMasterAvatarLayer } from './masterMotionPlan';
+import MyChiCard, { MY_CHI_CARD_SCENE, myChiCardLayers } from './MyChiCard';
+import { DecorativeMotion } from './DecorativeMotion';
 import type { MasterVariables } from './runtime';
 
 export type MasterValues = MasterVariables;
@@ -113,8 +117,6 @@ const s = StyleSheet.create({
   scene: { position: 'relative', overflow: 'hidden' },
   crop: { position: 'absolute', overflow: 'hidden' },
   origin: { position: 'absolute' },
-  fill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  textBox: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden' },
 });
 
 function sameClip(a?: MasterClip, b?: MasterClip) {
@@ -219,8 +221,23 @@ interface DrawContext {
   ancestors: readonly string[];
 }
 
-const Leaf = memo(function Leaf({ layer, index, context }: {
-  layer: MasterLayer; index: number; context: DrawContext;
+function TypedGreeting({ previous, text, duration }: { previous: string; text: string; duration: number }) {
+  const from = previous.replace(/\|$/, ''), to = text.replace(/\|$/, '');
+  const [count, setCount] = useState(from.length);
+  useEffect(() => {
+    let index = from.length;
+    if (index >= to.length) return;
+    const timer = setInterval(() => {
+      setCount(++index);
+      if (index >= to.length) clearInterval(timer);
+    }, Math.max(16, Math.floor(duration / (to.length - from.length))));
+    return () => clearInterval(timer);
+  }, [from, to, duration]);
+  return <>{to.slice(0, count)}{count < to.length || text.endsWith('|') ? '|' : ''}</>;
+}
+
+const Leaf = memo(function Leaf({ layer, track, context }: {
+  layer: MasterLayer; track?: LayerTrack; context: DrawContext;
 }) {
   const { values, templates, ancestors } = context;
   if (!layerVisible(layer, values)) return null;
@@ -238,15 +255,22 @@ const Leaf = memo(function Leaf({ layer, index, context }: {
     case 'text': {
       const value = boundValue(values, layer.bindings?.text);
       const display = value === undefined || typeof value === 'object' ? layer.text ?? '' : String(value);
+      const prior = track?.pair?.from.text;
+      const typing = layer.name === 'bubble-text' && track?.pair?.sameArt && track.context.role === 'incoming' && prior !== undefined && prior !== display;
       const align = layer.verticalAlign?.toLowerCase();
+      Object.assign(layout, { overflow: 'hidden', justifyContent: align === 'center' ? 'center' : align === 'bottom' ? 'flex-end' : 'flex-start' });
       content = (
-        <View style={[s.textBox, { justifyContent: align === 'center' ? 'center' : align === 'bottom' ? 'flex-end' : 'flex-start' }]}>
-          <Text allowFontScaling={false} style={typography(layer)}>{display}</Text>
-        </View>
+        <Text allowFontScaling={false} style={typography(layer)}>{typing
+          ? <TypedGreeting key={display} previous={prior} text={display} duration={(track.context.transition.duration ?? .12) * 1000} />
+          : display}</Text>
       );
       break;
     }
     case 'image': {
+      if (isMasterAvatarLayer(layer)) {
+        content = <MasterAvatar layer={layer} width={width} height={layer.h} />;
+        break;
+      }
       const asset = layer.asset ? masterAssets[layer.asset] : undefined;
       if (asset === undefined) return null;
       content = typeof asset === 'object' && 'xml' in asset
@@ -257,6 +281,10 @@ const Leaf = memo(function Leaf({ layer, index, context }: {
     }
     case 'ellipse': {
       const stroke = layer.stroke ? Math.max(0, layer.strokeWidth ?? 0) : 0;
+      if (Platform.OS === 'web') {
+        Object.assign(layout, { backgroundColor: layer.fill, borderColor: layer.stroke, borderWidth: stroke, borderRadius: '50%' });
+        break;
+      }
       content = (
         <Svg width={width} height={layer.h}>
           <Ellipse cx={width / 2} cy={layer.h / 2} rx={Math.max(0, (width - stroke) / 2)}
@@ -279,18 +307,25 @@ const Leaf = memo(function Leaf({ layer, index, context }: {
       break;
     }
     default:
-      content = <View style={[s.fill, { backgroundColor: layer.fill, borderColor: layer.stroke,
-        borderWidth: layer.stroke ? layer.strokeWidth ?? 0 : 0, borderRadius: layer.radius ?? 0 }]} />;
+      Object.assign(layout, { backgroundColor: layer.fill, borderColor: layer.stroke,
+        borderWidth: layer.stroke ? layer.strokeWidth ?? 0 : 0, borderRadius: layer.radius ?? 0 });
   }
-  return <MasterMotionLayer layer={layer} index={index} style={layout} pointerEvents="none"
-    participates={ancestors.length === 1}>{content}</MasterMotionLayer>;
+  if (layer.name === 'Traveling spectrum' || layer.motionKey?.endsWith('Journey avatar/mini-avatar')) {
+    content = <DecorativeMotion layer={layer} sceneId={ancestors[0]}>{content}</DecorativeMotion>;
+  }
+  return <MasterMotionLayer layer={layer} track={track} style={layout}>{content}</MasterMotionLayer>;
 });
 
-function CroppedLayers({ run, context, sceneW, sceneH, indices }: {
+interface LayerPaint {
+  keys: ReadonlyMap<string, string>; tracks?: ReadonlyMap<string, LayerTrack>;
+}
+
+function CroppedLayers({ run, context, sceneW, sceneH, paint }: {
   run: Extract<LayerRun, { kind: 'clip' }>; context: DrawContext; sceneW: number; sceneH: number;
-  indices: ReadonlyMap<MasterLayer, number>;
+  paint: LayerPaint;
 }) {
-  const nodes = run.layers.map(layer => <Leaf key={layer.id} layer={layer} index={indices.get(layer) ?? 0} context={context} />);
+  const nodes = run.layers.map(layer => <Leaf key={paint.keys.get(layer.id) ?? layer.id} layer={layer}
+    track={paint.tracks?.get(layer.id)} context={context} />);
   const clip = run.clip;
   if (!clip) return <>{nodes}</>;
   if (clip.w <= 0 || clip.h <= 0) return null;
@@ -303,10 +338,10 @@ function CroppedLayers({ run, context, sceneW, sceneH, indices }: {
 
 type ViewportProps = Pick<MasterSceneProps, 'scrollRequest' | 'scrollOffsets' | 'renderScrollOverlay'> & {
   run: Extract<LayerRun, { kind: 'scroll' }>; context: DrawContext; scene: MasterSceneData;
-  indices: ReadonlyMap<MasterLayer, number>;
+  paint: LayerPaint;
 };
 
-function Viewport({ run, scene, context, indices, renderScrollOverlay, scrollRequest, scrollOffsets }: ViewportProps) {
+function Viewport({ run, scene, context, paint, renderScrollOverlay, scrollRequest, scrollOffsets }: ViewportProps) {
   const { scroll } = run;
   const vertical = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const horizontal = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -353,7 +388,7 @@ function Viewport({ run, scene, context, indices, renderScrollOverlay, scrollReq
   const body = (
     <View pointerEvents="box-none" style={[s.origin, { left: -scroll.x, top: -scroll.y, width: fullW, height: fullH }]}>
       {groups.map((group, i) => group.kind === 'clip' &&
-        <CroppedLayers key={i} run={group} context={context} sceneW={fullW} sceneH={fullH} indices={indices} />)}
+        <CroppedLayers key={i} run={group} context={context} sceneW={fullW} sceneH={fullH} paint={paint} />)}
       {renderScrollOverlay?.(scroll)}
     </View>
   );
@@ -374,19 +409,21 @@ function Viewport({ run, scene, context, indices, renderScrollOverlay, scrollReq
 }
 
 type SceneBodyProps = Pick<MasterSceneProps, 'scene' | 'style' | 'children' | 'renderScrollOverlay' | 'scrollRequest' | 'scrollOffsets'> &
-  { context: DrawContext; transparent?: boolean };
+  { context: DrawContext; motionPlan?: ReturnType<typeof useMasterPaint> };
 
-function SceneBody({ scene, context, transparent, renderScrollOverlay, scrollRequest, scrollOffsets, style, children }: SceneBodyProps) {
-  const groups = useMemo(() => groupLayers(scene.layers, scene.scrolls ?? EMPTY), [scene.layers, scene.scrolls]);
-  const indices = useMemo(() => new Map(scene.layers.map((layer, index) => [layer, index])), [scene.layers]);
+function SceneBody({ scene, context, motionPlan, renderScrollOverlay, scrollRequest, scrollOffsets, style, children }: SceneBodyProps) {
+  const visual = (motionPlan?.layers ?? scene.layers) as readonly MasterLayer[];
+  const groups = useMemo(() => groupLayers(myChiCardLayers(scene.id, visual), scene.scrolls ?? EMPTY), [scene.id, visual, scene.scrolls]);
+  const paint = useMemo<LayerPaint>(() => motionPlan ?? { keys: stableLayerKeys(visual) }, [motionPlan, visual]);
   return (
     <View pointerEvents="box-none" style={[s.scene, { width: scene.width, height: scene.height }, style,
-      { backgroundColor: transparent ? 'transparent' : scene.background }]}>
+      { backgroundColor: scene.background }]}>
       {groups.map((group, i) => group.kind === 'scroll'
-        ? <Viewport key={group.scroll.id} run={group} scene={scene} context={context} indices={indices}
+        ? <Viewport key={group.scroll.id} run={group} scene={scene} context={context} paint={paint}
             renderScrollOverlay={renderScrollOverlay} scrollRequest={scrollRequest} scrollOffsets={scrollOffsets} />
-        : <CroppedLayers key={'clip:' + i} run={group} context={context} indices={indices}
+        : <CroppedLayers key={'clip:' + i} run={group} context={context} paint={paint}
             sceneW={scene.width} sceneH={scene.height} />)}
+      {scene.id === MY_CHI_CARD_SCENE && <MyChiCard />}
       {children}
     </View>
   );
@@ -394,9 +431,9 @@ function SceneBody({ scene, context, transparent, renderScrollOverlay, scrollReq
 
 /** Intrinsic Figma coordinates. The screen host applies one scale to visuals and gestures together. */
 export const MasterScene = memo(function MasterScene({ scene, values, templates = EMPTY_TEMPLATES, ...rest }: MasterSceneProps) {
-  const role = useMasterMotionRole();
+  const motionPlan = useMasterPaint();
   const context = useMemo<DrawContext>(() => ({
     values, templates, ancestors: [scene.id],
   }), [values, templates, scene.id]);
-  return <SceneBody {...rest} scene={scene} context={context} transparent={role === 'outgoing'} />;
+  return <SceneBody {...rest} scene={scene} context={context} motionPlan={motionPlan} />;
 });

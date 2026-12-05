@@ -15,8 +15,8 @@ The onboarding and the [final master prototype](https://www.figma.com/design/JCw
    5. **Fun fact:** prompts stay hidden until you tap **Need a spark?**, which inserts a random starter.
 3. **Your card.** The generated trading card shows your robot, role, affiliation, interests and fun fact.
 4. **Enter CHI.** This button starts the master welcome animation. The robot types its greeting, exits, and enters the Monday Home scene.
-5. **At the venue.** Use Home to open the venue map, inspect sessions, switch days, see saved events, scan at a check-in, or visit CHI Connect.
-6. **Packs and pickup.** Tap the points bar on Home to enter the Gallery. Spend 500 points on one pack, 700 on two, or 900 on three. The test wallet starts at 2,500. Open the foil to spend the points, swipe through the draw, tap cards to inspect them, and return to the Gallery or open the next prepaid pack. The Gallery also leads to the physical pickup ticket.
+5. **At the venue.** Use Home to open the venue map, inspect sessions, switch days, see saved events, or scan at a check-in. In CHI Connect, tap **My CHI Card** to show the attendee card you created during onboarding, including any saved edits.
+6. **Packs and pickup.** The demo starts with 750 points. Tap the points bar on Home to enter the Gallery. One pack costs 500 points and two cost 700. Three packs cost 900, so you can keep saving. Opening the foil confirms the purchase. Swipe through the draw, tap cards to inspect them, then return to the Gallery to open a prepaid pack or create a physical pickup ticket.
 
 Profile answers, spendable points, the collection, and pickup state are saved on the device. Returning attendees start on Home. Scan and pickup interactions follow the local conference demo.
 
