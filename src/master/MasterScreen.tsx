@@ -13,7 +13,7 @@ import { MasterTransition } from './MasterTransition';
 import { myChiCardLayers } from './MyChiCard';
 import { warmUpcomingPackArt } from './packArtwork';
 import { projectMasterScene } from './projectVariants';
-import { hydrateMasterScenes } from './sceneManifest';
+import { hydrateMasterScenes, populateSchedule, scheduleDisplayValues } from './sceneManifest';
 import { restoreMasterVariables } from './demoWallet';
 import { isDecorativeTimer, MasterReducedMotion } from './DecorativeMotion';
 import {
@@ -56,6 +56,10 @@ function visible(hotspot: Hotspot, values: MasterVariables) {
 
 function hit(box: MasterBounds, x: number, y: number) {
   return x >= box.x && y >= box.y && x < box.x + box.w && y < box.y + box.h;
+}
+
+function isUpwardSwipe(dx: number, dy: number) {
+  return -dy >= 13 && -dy > Math.abs(dx);
 }
 
 function tapBounds(h: Hotspot): MasterBounds {
@@ -111,7 +115,9 @@ function MasterPlayer({ state, setState }: {
     root.current?.measureInWindow((x, y) => { origin.current = { x, y }; });
   }, []);
   const raw = scenes[activeMasterFrame(state)];
-  const scene = useMemo(() => projectMasterScene(raw, state.variants, scenes) as Scene, [raw, state.variants]);
+  const displayValues = useMemo(() => scheduleDisplayValues(state.variables), [state.variables]);
+  const scene = useMemo(() => projectMasterScene(populateSchedule(raw, state.variables, scenes), state.variants, scenes) as Scene,
+    [raw, state.variants, state.variables]);
   useEffect(() => { warmUpcomingPackArt(scene.id, scenes); }, [scene.id]);
   const taps = useMemo(() => scene.hotspots.filter(h => visible(h, state.variables)), [scene, state.variables]);
   const scale = Math.min(size.w / scene.width, size.h / scene.height);
@@ -153,11 +159,30 @@ function MasterPlayer({ state, setState }: {
   }, [input, setState, state.history, state.overlays]);
 
   const drag = useRef<{ reaction: FigmaReaction; source?: Hotspot } | null>(null);
+  const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const mapExitArrow = taps.find(h => h.name === 'Map upward chevrons');
+  const mapPanelTop = scene.layers.find(layer => layer.asset === 'a1vx66i5bxx25r')?.y ?? scene.height;
   const pan = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_e, g) => {
-      if (!scale || Math.hypot(g.dx, g.dy) < 13) return false;
-      const x = (g.x0 - origin.current.x - (size.w - scene.width * scale) / 2) / scale;
-      const y = (g.y0 - origin.current.y - (size.h - scene.height * scale) / 2) / scale;
+    onStartShouldSetPanResponderCapture: ({ nativeEvent }) => {
+      dragStart.current = { x: nativeEvent.pageX, y: nativeEvent.pageY };
+      return false;
+    },
+    onMoveShouldSetPanResponderCapture: ({ nativeEvent }) => {
+      const start = dragStart.current;
+      if (!scale || !start) return false;
+      const dx = nativeEvent.pageX - start.x;
+      const dy = nativeEvent.pageY - start.y;
+      if (Math.hypot(dx, dy) < 13) return false;
+      const x = (start.x - origin.current.x - (size.w - scene.width * scale) / 2) / scale;
+      const y = (start.y - origin.current.y - (size.h - scene.height * scale) / 2) / scale;
+      if (mapExitArrow) {
+        if (x < 0 || x >= scene.width || y < 0 || y >= mapPanelTop
+          || scene.scrolls?.some(scroll => hit(scroll, x, y))) return false;
+        const reaction = mapExitArrow.reactions.find(r => handles(r, { type: 'drag' }));
+        if (!reaction || !isUpwardSwipe(dx, dy)) return false;
+        drag.current = { reaction, source: mapExitArrow };
+        return true;
+      }
       for (let i = taps.length - 1; i >= 0; i--) {
         const h = taps[i];
         const reaction = h.reactions.find(r => handles(r, { type: 'drag' }));
@@ -172,12 +197,20 @@ function MasterPlayer({ state, setState }: {
       drag.current = { reaction };
       return true;
     },
-    onPanResponderRelease: () => {
-      if (drag.current) fire(drag.current.reaction, drag.current.source);
+    onPanResponderRelease: ({ nativeEvent }) => {
+      const start = dragStart.current;
+      if (drag.current && (!mapExitArrow || (start
+        && isUpwardSwipe(nativeEvent.pageX - start.x, nativeEvent.pageY - start.y)))) {
+        fire(drag.current.reaction, drag.current.source);
+      }
       drag.current = null;
+      dragStart.current = null;
     },
-    onPanResponderTerminate: () => { drag.current = null; },
-  }), [scene, scale, size, taps, fire]);
+    onPanResponderTerminate: () => {
+      drag.current = null;
+      dragStart.current = null;
+    },
+  }), [scene, scale, size, taps, fire, mapExitArrow, mapPanelTop]);
 
   function controls(scroll?: MasterScroll) {
     return taps.filter(h => h.scrollId === scroll?.id).map(h => {
@@ -222,11 +255,11 @@ function MasterPlayer({ state, setState }: {
         left: (size.w - scene.width) / 2, top: (size.h - scene.height) / 2, transform: [{ scale }] }}>
         {state.overlays.length > 0 && [state.frameId, ...state.overlays.slice(0, -1)].map((id, i) =>
           <View key={i + '/' + id} style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <MasterScene scene={projectMasterScene(scenes[id], state.variants, scenes)} values={state.variables} templates={scenes} scrollOffsets={scrollOffsets} />
+            <MasterScene scene={projectMasterScene(populateSchedule(scenes[id], state.variables, scenes), state.variants, scenes)} values={displayValues} templates={scenes} scrollOffsets={scrollOffsets} />
           </View>)}
         <MasterTransition sceneKey={sceneKey} sceneName={scene.name} transition={state.lastTransition}
-          width={scene.width} height={scene.height} layers={myChiCardLayers(scene.id, scene.layers)} reducedMotion={reduced} values={state.variables}>
-          <MasterScene scene={scene} values={state.variables} templates={scenes} scrollRequest={scrollRequest}
+          width={scene.width} height={scene.height} layers={myChiCardLayers(scene.id, scene.layers)} reducedMotion={reduced} values={displayValues}>
+          <MasterScene scene={scene} values={displayValues} templates={scenes} scrollRequest={scrollRequest}
             renderScrollOverlay={controls} scrollOffsets={scrollOffsets}>
             {pageClick && <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
               accessibilityLabel={scene.name} onPress={() => fire(pageClick)} />}
