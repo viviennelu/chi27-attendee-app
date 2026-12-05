@@ -76,8 +76,10 @@ function tuesdayEventScene(scenes: PackedMasterManifest['scenes']): PackedScene 
   };
   return {
     ...template, id: tuesdayEventId, name: 'Event sheet — ' + title,
-    layers: template.layers.map(layer => replacements[layer.id]
-      ? { ...layer, text: replacements[layer.id] } : layer),
+    layers: template.layers.map(layer => {
+      if (layer.id === '315:55454') return { ...layer, fill: '#c2ebc9' };
+      return replacements[layer.id] ? { ...layer, text: replacements[layer.id] } : layer;
+    }),
   };
 }
 
