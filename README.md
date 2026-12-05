@@ -1,5 +1,11 @@
 # CHI 2027 attendee app
 
+<a href="https://chi27-attendee-app.vercel.app/">
+  <img src="assets/chi-connect-icon.png" alt="CHI Connect app logo" width="180">
+</a>
+
+[Open CHI Connect](https://chi27-attendee-app.vercel.app/)
+
 A React Native app built with Expo and TypeScript. Create an attendee card, explore the conference venue and schedule, complete side quests, and redeem points for collectible packs.
 
 The onboarding and the [final master prototype](https://www.figma.com/design/JCwGikY0V9xVAA56P3sEkO?node-id=297-12622) run together on iOS, Android, and the web. Design assets, fonts, and prototype interactions are bundled with the app.
