@@ -69,6 +69,28 @@ CHI Connect processes the following data locally for the person using the app. T
 
 **Web hosting.** When someone opens the public demo, Vercel processes the visitor's IP address, approximate location derived from that address, and technical information about their device or browser to deliver and protect the site. Vercel keeps this information as needed for the purposes in its policy and gives no fixed retention period for these visits. [Vercel Privacy Notice](https://vercel.com/legal/privacy-notice)
 
+### 21. Accessibility features
+
+The questionnaire has labeled fields and explicit Back and Next buttons, so attendees can complete it without swiping. Screen readers receive the current step, the names of controls, and whether an option is selected. Selected topics also show a checkmark. On the web, Escape cancels profile edits and returns to the attendee’s card.
+
+The app respects the device or browser’s reduced-motion setting. It skips the animated entrance to Home and suppresses card transitions and decorative foil motion. The profile heading’s navy text has approximately 11.5:1 contrast against its lavender background. The current interface is in English.
+
+Before a live pilot, our priorities would be to test the full journey with keyboard-only users, VoiceOver, and TalkBack, particularly venue navigation and pack opening. A full contrast audit and support for additional languages are still outstanding.
+
+### 22. LLM or AI components
+
+CHI Connect does not use an LLM or other AI model at runtime. Attendees see bundled maps, schedules, and predesigned card artwork. Opening a pack randomly selects from that existing collection on the device. No attendee data is sent to a model, and there is no live model response that can fail or produce unexpected output.
+
+We used AI during development for ideation, prototyping, coding, and artwork. [See the tools and their roles under criterion 17.](#17-third-party-libraries-apis-models-and-ai-tools-used)
+
+### 23. Anything else the judges should know
+
+CHI Connect is designed for first-time attendees. The map and schedule help someone find a booth or talk they want to visit. The collectible cards give them something to take home from that experience and a reason to strike up a conversation or trade with another attendee.
+
+For a live event, we propose a **staffed physical card booth** with published pickup hours. After opening a digital pack, an attendee can open **Pickup** to see the booth location, hours, and their ticket QR. Staff would scan the ticket, pull the earned designs and quantities from printed stock sorted by card, and mark the ticket as fulfilled to prevent a second pickup. Attendees could then trade their physical cards freely.
+
+The prototype demonstrates the attendee side through the pickup QR. A live rollout would require printed stock, a booth team, and a shared staff redemption system.
+
 ## Running it
 
 Use Node 22.13 or newer in the 22.x line, or Node 24.3 or newer in the 24.x line.
